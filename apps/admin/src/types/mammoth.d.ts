@@ -7,21 +7,40 @@ declare module 'mammoth' {
     }>;
   }
 
-  export function convertToMarkdown(input: {
-    arrayBuffer?: ArrayBuffer;
-    buffer?: Buffer;
-    path?: string;
-  }): Promise<ConvertResult>;
+  export interface ImageConverter {
+    __mammothBrand?: 'ImageConverter';
+  }
 
-  export function convertToHtml(input: {
-    arrayBuffer?: ArrayBuffer;
-    buffer?: Buffer;
-    path?: string;
-  }): Promise<ConvertResult>;
+  export interface ConvertOptions {
+    styleMap?: string | string[];
+    includeEmbeddedStyleMap?: boolean;
+    includeDefaultStyleMap?: boolean;
+    convertImage?: ImageConverter;
+    ignoreEmptyParagraphs?: boolean;
+  }
 
-  export function extractRawText(input: {
+  export interface MammothInput {
     arrayBuffer?: ArrayBuffer;
     buffer?: Buffer;
     path?: string;
-  }): Promise<ConvertResult>;
+  }
+
+  export const images: {
+    dataUri: ImageConverter;
+    imgElement: (
+      fn: (image: unknown) => Promise<{ src: string; alt?: string }>,
+    ) => ImageConverter;
+  };
+
+  export function convertToMarkdown(
+    input: MammothInput,
+    options?: ConvertOptions,
+  ): Promise<ConvertResult>;
+
+  export function convertToHtml(
+    input: MammothInput,
+    options?: ConvertOptions,
+  ): Promise<ConvertResult>;
+
+  export function extractRawText(input: MammothInput): Promise<ConvertResult>;
 }

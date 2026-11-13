@@ -10,6 +10,7 @@ import {
   Loader2,
   Store,
 } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { ResourceStatusBadge } from '@/components/admin/resource-ui';
 import { Button } from '@/components/ui/action-button';
 import {
@@ -22,9 +23,10 @@ import {
 } from '@/components/ui/sheet';
 import { getKnowledgeDocumentDetail } from '../services/ai-knowledge-service';
 import {
-  KNOWLEDGE_CATEGORY_LABELS,
+  KNOWLEDGE_CATEGORY_OPTIONS,
   type AiKnowledgeDocumentItem,
 } from '../types/ai-knowledge';
+import { MarkdownContentRenderer } from './markdown-content-renderer';
 
 interface AiKnowledgeDetailDialogProps {
   open: boolean;
@@ -37,6 +39,8 @@ export function AiKnowledgeDetailDialog({
   onOpenChange,
   document,
 }: AiKnowledgeDetailDialogProps) {
+  const t = useTranslations('aiKnowledge');
+  const locale = useLocale();
   const [activeTab, setActiveTab] = useState<'content' | 'chunks'>('chunks');
   const [detail, setDetail] = useState<AiKnowledgeDocumentItem | null>(null);
 
@@ -64,8 +68,11 @@ export function AiKnowledgeDetailDialog({
   const isDetailLoaded = detail?.id === document.id;
   const currentDoc = isDetailLoaded ? detail : document;
   const chunks = currentDoc.chunks ?? [];
-  const categoryLabel =
-    KNOWLEDGE_CATEGORY_LABELS[currentDoc.category] ?? currentDoc.category;
+  const categoryLabel = KNOWLEDGE_CATEGORY_OPTIONS.some(
+    (opt) => opt.value === currentDoc.category,
+  )
+    ? t(`categories.${currentDoc.category}`)
+    : currentDoc.category;
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -79,7 +86,13 @@ export function AiKnowledgeDetailDialog({
               {currentDoc.documentCode}
             </span>
             <ResourceStatusBadge tone={currentDoc.isActive ? 'active' : 'muted'}>
-              {currentDoc.isActive ? 'Đang áp dụng' : 'Tạm ngưng'}
+              {currentDoc.isActive
+                ? locale === 'en'
+                  ? 'Active'
+                  : 'Đang áp dụng'
+                : locale === 'en'
+                  ? 'Inactive'
+                  : 'Tạm ngưng'}
             </ResourceStatusBadge>
           </div>
           <SheetTitle className="text-base font-bold text-foreground mt-1.5 leading-snug">
@@ -93,18 +106,22 @@ export function AiKnowledgeDetailDialog({
         {/* Thông số tổng quan */}
         <div className="px-5 py-3 border-b border-border/60 bg-muted/10 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
           <div>
-            <span className="text-muted-foreground block text-[11px]">Danh mục:</span>
+            <span className="text-muted-foreground block text-[11px]">
+              {locale === 'en' ? 'Category:' : 'Danh mục:'}
+            </span>
             <span className="font-medium text-foreground mt-0.5 block truncate">
               {categoryLabel}
             </span>
           </div>
           <div>
-            <span className="text-muted-foreground block text-[11px]">Phạm vi:</span>
+            <span className="text-muted-foreground block text-[11px]">
+              {locale === 'en' ? 'Scope:' : 'Phạm vi:'}
+            </span>
             <div className="font-medium text-foreground mt-0.5 flex items-center gap-1">
               {currentDoc.scope === 'GLOBAL' ? (
                 <>
                   <Globe2 className="size-3 text-blue-600 shrink-0" />
-                  <span>Toàn sàn</span>
+                  <span>{t('scopes.GLOBAL_BADGE')}</span>
                 </>
               ) : (
                 <>
@@ -117,15 +134,21 @@ export function AiKnowledgeDetailDialog({
             </div>
           </div>
           <div>
-            <span className="text-muted-foreground block text-[11px]">Số phân đoạn:</span>
+            <span className="text-muted-foreground block text-[11px]">
+              {locale === 'en' ? 'Chunks:' : 'Số phân đoạn:'}
+            </span>
             <span className="font-mono font-semibold text-foreground mt-0.5 block">
               {chunks.length || currentDoc._count?.chunks || 0} chunks
             </span>
           </div>
           <div>
-            <span className="text-muted-foreground block text-[11px]">Cập nhật:</span>
+            <span className="text-muted-foreground block text-[11px]">
+              {locale === 'en' ? 'Updated:' : 'Cập nhật:'}
+            </span>
             <span className="font-mono text-[11px] text-muted-foreground mt-0.5 block">
-              {new Date(currentDoc.updatedAt).toLocaleDateString('vi-VN')}
+              {new Date(currentDoc.updatedAt).toLocaleDateString(
+                locale === 'en' ? 'en-US' : 'vi-VN',
+              )}
             </span>
           </div>
         </div>
@@ -134,7 +157,7 @@ export function AiKnowledgeDetailDialog({
         <div className="flex border-b border-border px-5 gap-4 bg-card shrink-0">
           <button
             type="button"
-            className={`py-2.5 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${
+            className={`py-2.5 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'chunks'
                 ? 'border-primary text-primary'
                 : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -142,11 +165,11 @@ export function AiKnowledgeDetailDialog({
             onClick={() => setActiveTab('chunks')}
           >
             <Layers className="size-3.5" />
-            Đối soát Chunks ({chunks.length})
+            {t('detail.chunksTab', { count: chunks.length })}
           </button>
           <button
             type="button"
-            className={`py-2.5 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 ${
+            className={`py-2.5 text-xs font-semibold border-b-2 transition-colors flex items-center gap-1.5 cursor-pointer ${
               activeTab === 'content'
                 ? 'border-primary text-primary'
                 : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -154,7 +177,7 @@ export function AiKnowledgeDetailDialog({
             onClick={() => setActiveTab('content')}
           >
             <BookOpen className="size-3.5" />
-            Nội dung gốc (Markdown)
+            {t('detail.contentTab')}
           </button>
         </div>
 
@@ -163,13 +186,13 @@ export function AiKnowledgeDetailDialog({
           {!isDetailLoaded ? (
             <div className="flex flex-col items-center justify-center py-16 gap-3 text-muted-foreground">
               <Loader2 className="size-6 animate-spin text-primary" />
-              <span className="text-xs">Đang tải cấu trúc phân đoạn RAG...</span>
+              <span className="text-xs">{t('detail.loadingChunks')}</span>
             </div>
           ) : activeTab === 'chunks' ? (
             <div className="flex flex-col gap-4">
               {chunks.length === 0 ? (
                 <div className="text-center py-12 text-muted-foreground text-xs">
-                  Chưa có phân đoạn nào được lưu trữ cho tài liệu này.
+                  {t('detail.emptyChunks')}
                 </div>
               ) : (
                 chunks.map((chunk, index) => (
@@ -181,7 +204,7 @@ export function AiKnowledgeDetailDialog({
                       <div className="flex items-center gap-2">
                         <span className="inline-flex items-center gap-1 rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 font-mono text-[11px] font-semibold text-slate-800 dark:text-slate-200">
                           <Hash className="size-3 text-slate-500" />
-                          Đoạn #{chunk.chunkIndex}
+                          {t('detail.chunkIndexLabel', { index: chunk.chunkIndex })}
                         </span>
                         <span className="text-[11px] text-muted-foreground font-mono">
                           ID: {chunk.id}
@@ -196,36 +219,36 @@ export function AiKnowledgeDetailDialog({
                     {/* Ngữ cảnh phân cấp */}
                     <div>
                       <span className="text-[11px] font-semibold text-muted-foreground block mb-0.5">
-                        Contextual Header Prefix (H_i):
+                        {t('detail.chunkHeaderLabel')}
                       </span>
                       <div className="rounded bg-muted/50 px-2.5 py-1 text-xs text-foreground font-medium">
                         {chunk.headerPrefix}
                       </div>
                     </div>
 
-                    {/* Nội dung văn bản thô */}
+                    {/* Nội dung văn bản */}
                     <div>
-                      <span className="text-[11px] font-semibold text-muted-foreground block mb-0.5">
-                        Nội dung đoạn cắt thô (C_i):
+                      <span className="text-[11px] font-semibold text-muted-foreground block mb-1">
+                        {t('detail.chunkRawLabel')}
                       </span>
-                      <p className="rounded border border-border/40 bg-slate-50/60 dark:bg-slate-900/60 p-2.5 text-xs text-slate-800 dark:text-slate-200 font-sans whitespace-pre-wrap leading-relaxed">
-                        {chunk.rawContent}
-                      </p>
+                      <div className="rounded border border-border/50 bg-slate-50/70 dark:bg-slate-900/60 p-3">
+                        <MarkdownContentRenderer content={chunk.rawContent} compact />
+                      </div>
                     </div>
                   </div>
                 ))
               )}
             </div>
           ) : (
-            <div className="rounded-lg border border-border bg-slate-50/50 dark:bg-slate-900/50 p-4 font-sans text-xs text-foreground whitespace-pre-wrap leading-relaxed">
-              {currentDoc.rawContent}
+            <div className="rounded-lg border border-border bg-slate-50/70 dark:bg-slate-900/50 p-5">
+              <MarkdownContentRenderer content={currentDoc.rawContent} />
             </div>
           )}
         </div>
 
         <SheetFooter className="p-4 border-t border-border bg-muted/20 flex justify-end shrink-0">
           <Button variant="outline" onClick={() => onOpenChange(false)}>
-            Đóng
+            {t('detail.closeBtn')}
           </Button>
         </SheetFooter>
       </SheetContent>

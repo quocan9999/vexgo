@@ -1,7 +1,20 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Loader2, Upload, Sparkles } from 'lucide-react';
+import {
+  Bold,
+  Eye,
+  Heading2,
+  Heading3,
+  List,
+  Loader2,
+  Pencil,
+  Sparkles,
+  Table2,
+  Upload,
+  Wand2,
+} from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/action-button';
 import {
@@ -15,6 +28,7 @@ import {
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   Select,
   SelectContent,
@@ -23,14 +37,18 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
-  KNOWLEDGE_CATEGORY_LABELS,
   KNOWLEDGE_CATEGORY_OPTIONS,
   type AiKnowledgeDocumentItem,
   type AiKnowledgeScope,
   type CreateKnowledgeDocumentInput,
   type UpdateKnowledgeDocumentInput,
 } from '../types/ai-knowledge';
-import { parseKnowledgeDocumentFile } from '../utils/document-parser';
+import {
+  DocumentParseError,
+  parseKnowledgeDocumentFile,
+  suggestHierarchyPath,
+} from '../utils/document-parser';
+import { MarkdownContentRenderer } from './markdown-content-renderer';
 
 interface AiKnowledgeFormDialogProps {
   open: boolean;
@@ -62,8 +80,15 @@ function AiKnowledgeFormInner({
   isTenantScope,
   onClose,
 }: FormInnerProps) {
+  const t = useTranslations('aiKnowledge');
+  const locale = useLocale();
   const isEdit = Boolean(document);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const defaultHierarchyPath = isTenantScope
+    ? '[Quy chế Nhà xe] > [Chương I: Quy định chung]'
+    : '[Quy chế VexGo] > [Chương I: Quy định chung]';
 
   const [title, setTitle] = useState(document?.title ?? '');
   const [documentCode, setDocumentCode] = useState(document?.documentCode ?? '');
@@ -71,20 +96,47 @@ function AiKnowledgeFormInner({
     document?.category ?? 'CHINH_SACH_HOAN_HUY',
   );
   const [hierarchyPath, setHierarchyPath] = useState(
-    document?.hierarchyPath ??
-      (isTenantScope
-        ? '[Quy chế Nhà xe] > [Chương I: Quy định chung]'
-        : '[Quy chế VexGo] > [Chương I: Quy định chung]'),
+    document?.hierarchyPath ?? defaultHierarchyPath,
   );
   const [scope, setScope] = useState<AiKnowledgeScope>(
     document?.scope ?? (isTenantScope ? 'TENANT' : 'GLOBAL'),
   );
   const [rawContent, setRawContent] = useState(document?.rawContent ?? '');
   const [isActive, setIsActive] = useState(document?.isActive ?? true);
+  const [editorTab, setEditorTab] = useState<'edit' | 'preview'>('edit');
 
   const [submitting, setSubmitting] = useState(false);
   const [parsingFile, setParsingFile] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
+
+  const insertMarkdownSnippet = (
+    prefix: string,
+    suffix = '',
+    placeholderText = '',
+  ) => {
+    const el = textareaRef.current;
+    if (!el) {
+      setRawContent((prev) => `${prev}${prev ? '\n' : ''}${prefix}${placeholderText}${suffix}`);
+      return;
+    }
+
+    const start = el.selectionStart ?? rawContent.length;
+    const end = el.selectionEnd ?? rawContent.length;
+    const selected = rawContent.slice(start, end) || placeholderText;
+    const nextValue =
+      rawContent.slice(0, start) + prefix + selected + suffix + rawContent.slice(end);
+    setRawContent(nextValue);
+
+    requestAnimationFrame(() => {
+      el.focus();
+      const cursorPos = start + prefix.length + selected.length;
+      el.setSelectionRange(cursorPos, cursorPos);
+    });
+  };
+
+  const handleSuggestHierarchy = () => {
+    setHierarchyPath(suggestHierarchyPath(title, rawContent));
+  };
 
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -96,14 +148,31 @@ function AiKnowledgeFormInner({
     try {
       const result = await parseKnowledgeDocumentFile(file);
       setRawContent(result.content);
+      const nextTitle = !title.trim() && result.defaultTitle ? result.defaultTitle : title;
       if (!title.trim() && result.defaultTitle) {
         setTitle(result.defaultTitle);
       }
+      if (!hierarchyPath.trim() || hierarchyPath === defaultHierarchyPath) {
+        setHierarchyPath(
+          result.suggestedHierarchyPath ||
+            suggestHierarchyPath(nextTitle, result.content),
+        );
+      }
       toast.success(
-        `Đã trích xuất thành công ${result.characterCount.toLocaleString('vi-VN')} ký tự từ tệp "${file.name}".`,
+        t('form.extractedSuccess', {
+          count: result.characterCount.toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN'),
+          ext: result.fileExtension,
+          fileName: file.name,
+        }),
       );
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Không thể đọc tệp.';
+      let message = t('form.errors.fileParseGeneric');
+      if (err instanceof DocumentParseError) {
+        message =
+          err.code !== 'PARSE_FAILED' ? t(`form.errors.${err.code}`) : err.message;
+      } else if (err instanceof Error) {
+        message = err.message;
+      }
       setValidationError(message);
       toast.error(message);
     } finally {
@@ -121,15 +190,15 @@ function AiKnowledgeFormInner({
     const trimmedContent = rawContent.trim();
 
     if (!trimmedTitle) {
-      setValidationError('Vui lòng nhập tiêu đề tài liệu quy chế.');
+      setValidationError(t('form.errors.titleRequired'));
       return;
     }
     if (!trimmedHierarchy) {
-      setValidationError('Vui lòng nhập đường dẫn phân cấp (hierarchyPath).');
+      setValidationError(t('form.errors.hierarchyRequired'));
       return;
     }
     if (!trimmedContent) {
-      setValidationError('Vui lòng nhập nội dung chi tiết của quy chế.');
+      setValidationError(t('form.errors.contentRequired'));
       return;
     }
 
@@ -174,11 +243,11 @@ function AiKnowledgeFormInner({
       {/* 1. Tiêu đề */}
       <Field>
         <FieldLabel htmlFor="knowledge-title">
-          Tiêu đề quy chế / câu hỏi *
+          {t('form.titleLabel')}
         </FieldLabel>
         <Input
           id="knowledge-title"
-          placeholder="Ví dụ: Chính sách hoàn hủy vé và biểu phí"
+          placeholder={t('form.titlePlaceholder')}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           disabled={submitting}
@@ -190,11 +259,11 @@ function AiKnowledgeFormInner({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field>
           <FieldLabel htmlFor="knowledge-code">
-            Mã tài liệu (tùy chọn)
+            {t('form.codeLabel')}
           </FieldLabel>
           <Input
             id="knowledge-code"
-            placeholder={isEdit ? '' : 'Để trống hệ thống sẽ tự sinh'}
+            placeholder={isEdit ? '' : t('form.codePlaceholder')}
             value={documentCode}
             onChange={(e) => setDocumentCode(e.target.value)}
             disabled={submitting || isEdit}
@@ -203,21 +272,23 @@ function AiKnowledgeFormInner({
         </Field>
 
         <Field>
-          <FieldLabel htmlFor="knowledge-category">Danh mục quy chuẩn *</FieldLabel>
+          <FieldLabel htmlFor="knowledge-category">{t('form.categoryLabel')}</FieldLabel>
           <Select
             value={category}
             onValueChange={(val) => setCategory(val ?? 'CHINH_SACH_HOAN_HUY')}
             disabled={submitting}
           >
             <SelectTrigger id="knowledge-category">
-              <SelectValue placeholder="Chọn danh mục">
-                {KNOWLEDGE_CATEGORY_LABELS[category] ?? category}
+              <SelectValue placeholder={t('form.categoryPlaceholder')}>
+                {KNOWLEDGE_CATEGORY_OPTIONS.some((opt) => opt.value === category)
+                  ? t(`categories.${category}`)
+                  : category}
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
               {KNOWLEDGE_CATEGORY_OPTIONS.map((opt) => (
                 <SelectItem key={opt.value} value={opt.value}>
-                  {opt.label}
+                  {t(`categories.${opt.value}`)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -228,47 +299,61 @@ function AiKnowledgeFormInner({
       {/* 3. Đường dẫn phân cấp & Phạm vi */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <Field>
-          <FieldLabel htmlFor="knowledge-hierarchy">
-            Đường dẫn phân cấp *
-          </FieldLabel>
+          <div className="flex items-center justify-between gap-2">
+            <FieldLabel htmlFor="knowledge-hierarchy">
+              {t('form.hierarchyLabel')}
+            </FieldLabel>
+            <button
+              type="button"
+              onClick={handleSuggestHierarchy}
+              disabled={submitting}
+              className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-medium text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer disabled:opacity-50"
+            >
+              <Wand2 className="size-3" />
+              {t('form.hierarchySuggestBtn')}
+            </button>
+          </div>
           <Input
             id="knowledge-hierarchy"
-            placeholder="[Quy chế VexGo] > [Chương II: Đổi trả vé]"
+            placeholder={t('form.hierarchyPlaceholder')}
             value={hierarchyPath}
             onChange={(e) => setHierarchyPath(e.target.value)}
             disabled={submitting}
           />
+          <span className="text-[11px] text-muted-foreground leading-snug">
+            {t('form.hierarchyHelper')}
+          </span>
         </Field>
 
         <Field>
-          <FieldLabel htmlFor="knowledge-scope">Phạm vi áp dụng</FieldLabel>
+          <FieldLabel htmlFor="knowledge-scope">{t('form.scopeLabel')}</FieldLabel>
           <Select
             value={scope}
             onValueChange={(val) => setScope((val as AiKnowledgeScope) ?? 'GLOBAL')}
             disabled={submitting || isTenantScope}
           >
             <SelectTrigger id="knowledge-scope">
-              <SelectValue placeholder="Chọn phạm vi">
-                {scope === 'GLOBAL' ? 'Toàn hệ thống (Super Admin)' : 'Của nhà xe này'}
+              <SelectValue placeholder={t('form.scopePlaceholder')}>
+                {scope === 'GLOBAL' ? t('scopes.GLOBAL') : t('scopes.TENANT')}
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="GLOBAL">Toàn hệ thống (Super Admin)</SelectItem>
-              <SelectItem value="TENANT">Của nhà xe này</SelectItem>
+              <SelectItem value="GLOBAL">{t('scopes.GLOBAL')}</SelectItem>
+              <SelectItem value="TENANT">{t('scopes.TENANT')}</SelectItem>
             </SelectContent>
           </Select>
         </Field>
       </div>
 
-      {/* 4. Nội dung Markdown */}
+      {/* 4. Nội dung Markdown: Soạn thảo & Xem trước */}
       <Field>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <FieldLabel htmlFor="knowledge-content">
-            Nội dung quy chế (Markdown) *
+            {t('form.contentLabel')}
           </FieldLabel>
           <div className="flex items-center gap-3">
-            <span className="font-mono text-[11px] text-muted-foreground">
-              {rawContent.length} ký tự
+            <span className="font-mono text-[11px] text-muted-foreground tabular-nums">
+              {t('form.charCount', { count: rawContent.length.toLocaleString(locale === 'en' ? 'en-US' : 'vi-VN') })}
             </span>
             <input
               type="file"
@@ -288,26 +373,115 @@ function AiKnowledgeFormInner({
               {parsingFile ? (
                 <>
                   <Loader2 className="size-3.5 animate-spin" />
-                  Đang trích xuất văn bản...
+                  {t('form.uploadingBtn')}
                 </>
               ) : (
                 <>
                   <Upload className="size-3.5" />
-                  Nhập từ file (.txt, .md, .docx, .pdf)
+                  {t('form.uploadBtn')}
                 </>
               )}
             </Button>
           </div>
         </div>
-        <Textarea
-          id="knowledge-content"
-          rows={9}
-          placeholder="Nhập nội dung quy định, điều khoản hoặc câu hỏi thường gặp..."
-          value={rawContent}
-          onChange={(e) => setRawContent(e.target.value)}
-          disabled={submitting}
-          className="font-sans text-sm leading-relaxed"
-        />
+
+        <Tabs
+          value={editorTab}
+          onValueChange={(v) => setEditorTab(v === 'preview' ? 'preview' : 'edit')}
+          className="w-full"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-1">
+            <TabsList variant="line" className="h-8">
+              <TabsTrigger value="edit" className="text-xs gap-1.5 px-2.5">
+                <Pencil className="size-3.5" />
+                {t('form.editTab')}
+              </TabsTrigger>
+              <TabsTrigger value="preview" className="text-xs gap-1.5 px-2.5">
+                <Eye className="size-3.5" />
+                {t('form.previewTab')}
+              </TabsTrigger>
+            </TabsList>
+
+            {editorTab === 'edit' && (
+              <div className="flex items-center gap-1" role="toolbar" aria-label="Markdown formatting toolbar">
+                <button
+                  type="button"
+                  onClick={() => insertMarkdownSnippet('\n## ', '', t('form.toolbarHeading2'))}
+                  disabled={submitting}
+                  className="inline-flex items-center gap-1 rounded border border-border bg-muted/40 px-2 py-1 text-[11px] font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+                  title={t('form.toolbarHeading2')}
+                >
+                  <Heading2 className="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => insertMarkdownSnippet('\n### ', '', t('form.toolbarHeading3'))}
+                  disabled={submitting}
+                  className="inline-flex items-center gap-1 rounded border border-border bg-muted/40 px-2 py-1 text-[11px] font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+                  title={t('form.toolbarHeading3')}
+                >
+                  <Heading3 className="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => insertMarkdownSnippet('**', '**', t('form.toolbarBold'))}
+                  disabled={submitting}
+                  className="inline-flex items-center gap-1 rounded border border-border bg-muted/40 px-2 py-1 text-[11px] font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+                  title={t('form.toolbarBold')}
+                >
+                  <Bold className="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => insertMarkdownSnippet('\n- ', '', t('form.toolbarBullet'))}
+                  disabled={submitting}
+                  className="inline-flex items-center gap-1 rounded border border-border bg-muted/40 px-2 py-1 text-[11px] font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+                  title={t('form.toolbarBullet')}
+                >
+                  <List className="size-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    insertMarkdownSnippet(
+                      '\n| Cột 1 | Cột 2 |\n| --- | --- |\n| Giá trị 1 | Giá trị 2 |\n',
+                    )
+                  }
+                  disabled={submitting}
+                  className="inline-flex items-center gap-1 rounded border border-border bg-muted/40 px-2 py-1 text-[11px] font-medium text-foreground hover:bg-muted transition-colors cursor-pointer"
+                  title={t('form.toolbarTable')}
+                >
+                  <Table2 className="size-3.5" />
+                </button>
+              </div>
+            )}
+          </div>
+
+          <TabsContent value="edit" className="pt-2">
+            <Textarea
+              ref={textareaRef}
+              id="knowledge-content"
+              rows={10}
+              placeholder={t('form.titlePlaceholder')}
+              value={rawContent}
+              onChange={(e) => setRawContent(e.target.value)}
+              disabled={submitting}
+              className="font-mono text-[13px] leading-relaxed"
+            />
+          </TabsContent>
+
+          <TabsContent value="preview" className="pt-2">
+            <div className="min-h-[240px] max-h-[340px] overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/70 p-4">
+              {rawContent.trim() ? (
+                <MarkdownContentRenderer content={rawContent} />
+              ) : (
+                <p className="text-xs text-muted-foreground italic py-10 text-center">
+                  {t('form.previewEmpty')}
+                </p>
+              )}
+            </div>
+          </TabsContent>
+        </Tabs>
       </Field>
 
       {/* 5. Cờ kích hoạt */}
@@ -324,7 +498,7 @@ function AiKnowledgeFormInner({
           htmlFor="knowledge-is-active"
           className="text-xs font-semibold text-foreground cursor-pointer select-none"
         >
-          Kích hoạt ngay cho trợ lý ảo AI tra cứu
+          {t('form.activeLabel')}
         </label>
       </div>
 
@@ -335,16 +509,16 @@ function AiKnowledgeFormInner({
           onClick={onClose}
           disabled={submitting}
         >
-          Hủy
+          {t('form.cancelBtn')}
         </Button>
         <Button type="submit" disabled={submitting} className="gap-2">
           {submitting ? (
             <>
               <Loader2 className="size-4 animate-spin" />
-              Đang đánh chỉ mục vector...
+              {t('form.savingBtn')}
             </>
           ) : (
-            'Lưu & Đánh chỉ mục AI'
+            t('form.saveBtn')
           )}
         </Button>
       </DialogFooter>
@@ -360,20 +534,19 @@ export function AiKnowledgeFormDialog({
   onSubmitUpdate,
   isTenantScope = false,
 }: AiKnowledgeFormDialogProps) {
+  const t = useTranslations('aiKnowledge');
   const isEdit = Boolean(document);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[92vh] overflow-y-auto">
+      <DialogContent className="max-w-3xl max-h-[92vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="text-lg font-bold text-foreground flex items-center gap-2">
             <Sparkles className="size-5 text-primary shrink-0" />
-            {isEdit ? 'Chỉnh sửa tài liệu tri thức' : 'Thêm mới tài liệu tri thức AI'}
+            {isEdit ? t('form.editTitle') : t('form.createTitle')}
           </DialogTitle>
           <DialogDescription className="text-xs text-muted-foreground">
-            {isEdit
-              ? 'Chỉnh sửa nội dung quy chế. Nếu nội dung thay đổi, hệ thống sẽ tự động phân đoạn và đánh chỉ mục lại.'
-              : 'Nạp quy chế, chính sách mới vào CSDL. Hệ thống sẽ tự động chạy pipeline cắt đoạn và nhúng vector.'}
+            {isEdit ? t('form.editDescription') : t('form.createDescription')}
           </DialogDescription>
         </DialogHeader>
 
