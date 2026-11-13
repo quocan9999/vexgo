@@ -276,5 +276,50 @@ Chúc bạn có chuyến đi vui vẻ!`;
       expect(cleaned).toContain('- **Thành Bưởi**: Giờ khởi hành: 06:00, Loại xe: GIƯỜNG NẰM, Giá (VNĐ): 270 000, Ghế còn: 22');
       expect(cleaned).toContain('- **Phương Trang**: Giờ khởi hành: 06:00, Loại xe: GHẾ NGỒI, Giá (VNĐ): 180 000, Ghế còn: 28');
     });
+
+    it('should combine top chunks of same document in chunk order and strip raw headings/backticks in POLICY_RAG fallback', async () => {
+      vi.mocked(mockRetrievalService.retrieve).mockResolvedValueOnce([
+        {
+          chunkId: 12,
+          documentId: 99,
+          documentCode: 'DOC-BAGGAGE-POLICY',
+          documentTitle: 'Quy chế hành lý',
+          hierarchyPath: '[Quy chế VexGo] > [Hành lý]',
+          rawContent: '### 1.2. Hành lý ký gửi\nTối đa `20 kg` / hành khách.\n---',
+          groundedContent: '...',
+          denseScore: 0.72,
+          lexicalScore: 0.55,
+          hybridScore: 0.67,
+          tier: 'MEDIUM',
+        },
+        {
+          chunkId: 11,
+          documentId: 99,
+          documentCode: 'DOC-BAGGAGE-POLICY',
+          documentTitle: 'Quy chế hành lý',
+          hierarchyPath: '[Quy chế VexGo] > [Hành lý]',
+          rawContent: '### 1.1. Hành lý xách tay\nTối đa `7 kg` miễn phí.',
+          groundedContent: '...',
+          denseScore: 0.66,
+          lexicalScore: 0.5,
+          hybridScore: 0.61,
+          tier: 'MEDIUM',
+        },
+      ]);
+
+      const response = await orchestrator.processUserMessage({
+        message: 'Hành lý xách tay và ký gửi tối đa bao nhiêu kg?',
+      });
+
+      expect(response.requiresHumanHandoff).toBe(false);
+      expect(response.reply).not.toContain('###');
+      expect(response.reply).not.toContain('`20 kg`');
+      expect(response.reply).not.toContain('---');
+      expect(response.reply).toContain('**1.1. Hành lý xách tay**');
+      expect(response.reply).toContain('**1.2. Hành lý ký gửi**');
+      expect(response.reply.indexOf('1.1. Hành lý xách tay')).toBeLessThan(
+        response.reply.indexOf('1.2. Hành lý ký gửi'),
+      );
+    });
   });
 });

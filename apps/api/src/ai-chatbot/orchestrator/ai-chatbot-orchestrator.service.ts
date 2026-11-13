@@ -991,7 +991,20 @@ ${userQuery}
       .replace(/[【\[]\s*DOC-[A-Z0-9_-]+\s*[】\]]/gi, '')
       .replace(/【[^】]*】/g, '')
       .replace(/\(\s*Nguồn:[^)]*\)/gi, '')
+      .replace(/^\s*[-*_]{3,}\s*$/gm, '')
       .replace(/[ \t]{2,}/g, ' ')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  }
+
+  private formatPolicyFallbackText(text: string): string {
+    return text
+      .replace(/^\s*#{1,6}\s+(.+?)\s*$/gm, (_, heading: string) => {
+        const cleanHeading = heading.replace(/`([^`]+)`/g, '$1').trim();
+        return `**${cleanHeading}**`;
+      })
+      .replace(/`([^`]+)`/g, '$1')
+      .replace(/^\s*[-*_]{3,}\s*$/gm, '')
       .replace(/\n{3,}/g, '\n\n')
       .trim();
   }
@@ -1024,7 +1037,7 @@ Lịch sử trò chuyện bên dưới chỉ dùng làm ngữ cảnh tham khảo
 VexGo không hoàn tiền trực tuyến: sau khi hủy vé khách phải liên hệ hỗ trợ/nhà xe. Phí và quyền hủy phải dựa trên báo giá hủy của vé cụ thể, không mặc định 10%.
 Không khẳng định đã kết nối nhân viên hoặc gửi khiếu nại: chỉ hướng dẫn khách mở kênh Chat với nhân viên.
 TUYỆT ĐỐI KHÔNG chèn mã tài liệu kỹ thuật, mã văn bản hay các ký hiệu như 【DOC-...】, [DOC-...] vào câu trả lời.
-TUYỆT ĐỐI KHÔNG dùng bảng Markdown (|...|...|) trong câu trả lời vì giao diện khung chat hẹp sẽ bị vỡ bảng. Luôn trình bày dạng văn bản tự nhiên hoặc danh sách gạch đầu dòng (- ) ngắn gọn, rõ ràng.
+TUYỆT ĐỐI KHÔNG dùng bảng Markdown (|...|...|), dấu tiêu đề #, ##, ###, #### hay dấu backtick (\`) trong câu trả lời vì làm rối giao diện khung chat. Luôn trình bày dạng văn bản tự nhiên, chữ in đậm (**Tiêu đề mục**) và danh sách gạch đầu dòng (- ) ngắn gọn, rõ ràng.
 Khi trả lời kết quả tìm chuyến xe:
 - Nếu là chuyến xe khứ hồi (2 chiều, trong <realtime_data> có "tripType": "ROUND_TRIP"):
   + Trình bày rõ ràng 2 phần: Chiều đi (Điểm đi → Điểm đến) và Chiều về (Điểm đến → Điểm đi).
@@ -1085,8 +1098,40 @@ TrẢ LỜI NGẮN GỌN, LỊCH SỰ, RÕ RÀNG BẰNG TIẾNG VIỆT.`,
     userQuery: string,
   ): string {
     if (intent === 'POLICY_RAG' && chunks.length > 0) {
-      const topChunk = chunks[0];
-      return `Theo quy định hiện hành của VexGo:\n\n${topChunk.rawContent}`;
+      const topScore = chunks[0].hybridScore;
+      const selected = [chunks[0]];
+
+      for (const candidate of chunks.slice(1)) {
+        if (selected.length >= 3) break;
+        const sameDoc = candidate.documentId === chunks[0].documentId;
+        const highRelevance = candidate.hybridScore >= topScore * 0.65;
+        if (!sameDoc && !highRelevance) continue;
+        selected.push(candidate);
+      }
+
+      const primaryDocId = chunks[0].documentId;
+      const sameDocChunks = selected
+        .filter((c) => c.documentId === primaryDocId)
+        .sort((a, b) => a.chunkId - b.chunkId);
+      const otherDocChunks = selected.filter((c) => c.documentId !== primaryDocId);
+      const ordered = [...sameDocChunks, ...otherDocChunks];
+
+      const formattedParts: string[] = [];
+      let totalLength = 0;
+
+      for (const chunk of ordered) {
+        const cleaned = this.formatPolicyFallbackText(chunk.rawContent);
+        if (!cleaned) continue;
+        if (formattedParts.length > 0 && totalLength + cleaned.length > 2200) {
+          break;
+        }
+        if (!formattedParts.includes(cleaned)) {
+          formattedParts.push(cleaned);
+          totalLength += cleaned.length;
+        }
+      }
+
+      return `Theo quy định hiện hành của VexGo:\n\n${formattedParts.join('\n\n')}`;
     }
 
     if (intent === 'TRIP_SEARCH') {

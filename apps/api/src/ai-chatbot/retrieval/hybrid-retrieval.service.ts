@@ -1,7 +1,8 @@
-import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { EmbeddingProviderService } from '../embedding/embedding-provider.service.js';
 import { TextChunkerService } from '../chunking/text-chunker.service.js';
+import { AiChatbotSettingsService } from '../admin/ai-chatbot-settings.service.js';
 import { DEFAULT_KNOWLEDGE_DOCUMENTS } from '../seed/default-knowledge.data.js';
 import { createHash } from 'node:crypto';
 
@@ -19,11 +20,10 @@ export interface RetrievedChunk {
   tier: 'HIGH' | 'MEDIUM';
 }
 
-const DENSE_WEIGHT = 0.75;
-const LEXICAL_WEIGHT = 0.25;
-const SIMILARITY_THRESHOLD = 0.6;
-const HIGH_TIER_THRESHOLD = 0.75;
-const DEFAULT_TOP_K = 4;
+export const DEFAULT_DENSE_WEIGHT = 0.7;
+export const DEFAULT_SIMILARITY_THRESHOLD = 0.45;
+export const DEFAULT_HIGH_TIER_THRESHOLD = 0.7;
+export const DEFAULT_TOP_K = 5;
 
 function removeVietnameseDiacritics(str: string): string {
   return str
@@ -87,6 +87,7 @@ export class HybridRetrievalService implements OnApplicationBootstrap {
     private readonly prisma: PrismaService,
     private readonly embeddingProvider: EmbeddingProviderService,
     private readonly textChunker: TextChunkerService,
+    @Optional() private readonly settingsService?: AiChatbotSettingsService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -99,21 +100,28 @@ export class HybridRetrievalService implements OnApplicationBootstrap {
 
   /**
    * Tính điểm tương đồng lai:
-   * S_hybrid = 0.75 * S_dense + 0.25 * S_lexical
+   * S_hybrid = w_dense * S_dense + (1 - w_dense) * S_lexical
    */
-  calculateHybridScore(denseScore: number, lexicalScore: number): number {
-    return DENSE_WEIGHT * denseScore + LEXICAL_WEIGHT * lexicalScore;
+  calculateHybridScore(
+    denseScore: number,
+    lexicalScore: number,
+    denseWeight = DEFAULT_DENSE_WEIGHT,
+  ): number {
+    const clampedDenseWeight = Math.min(1, Math.max(0, denseWeight));
+    const lexicalWeight = 1 - clampedDenseWeight;
+    return clampedDenseWeight * denseScore + lexicalWeight * lexicalScore;
   }
 
   /**
-   * Phân vùng độ tin cậy kết quả:
-   * HIGH: S_dense >= 0.75
-   * MEDIUM: 0.60 <= S_dense < 0.75
-   * LOW: S_dense < 0.60
+   * Phân vùng độ tin cậy kết quả theo ngưỡng cấu hình
    */
-  resolveTier(denseScore: number): 'HIGH' | 'MEDIUM' | 'LOW' {
-    if (denseScore >= HIGH_TIER_THRESHOLD) return 'HIGH';
-    if (denseScore >= SIMILARITY_THRESHOLD) return 'MEDIUM';
+  resolveTier(
+    denseScore: number,
+    highTierThreshold = DEFAULT_HIGH_TIER_THRESHOLD,
+    similarityThreshold = DEFAULT_SIMILARITY_THRESHOLD,
+  ): 'HIGH' | 'MEDIUM' | 'LOW' {
+    if (denseScore >= highTierThreshold) return 'HIGH';
+    if (denseScore >= similarityThreshold) return 'MEDIUM';
     return 'LOW';
   }
 
@@ -123,10 +131,21 @@ export class HybridRetrievalService implements OnApplicationBootstrap {
   async retrieve(
     query: string,
     nhaXeId?: number,
-    topK = DEFAULT_TOP_K,
+    topKOverride?: number,
   ): Promise<RetrievedChunk[]> {
     const trimmedQuery = query.trim();
     if (!trimmedQuery) return [];
+
+    const settings = this.settingsService
+      ? await this.settingsService.getSettings()
+      : undefined;
+
+    const similarityThreshold =
+      settings?.similarityThreshold ?? DEFAULT_SIMILARITY_THRESHOLD;
+    const highTierThreshold =
+      settings?.highTierThreshold ?? DEFAULT_HIGH_TIER_THRESHOLD;
+    const denseWeight = settings?.denseWeight ?? DEFAULT_DENSE_WEIGHT;
+    const topK = topKOverride ?? settings?.topK ?? DEFAULT_TOP_K;
 
     // 1. Nhúng vector cho câu truy vấn
     const queryVector = await this.embeddingProvider.embedQuery(trimmedQuery);
@@ -179,18 +198,26 @@ export class HybridRetrievalService implements OnApplicationBootstrap {
       );
 
       // 5. Tính Hybrid Score
-      const hybridScore = this.calculateHybridScore(denseScore, lexicalScore);
+      const hybridScore = this.calculateHybridScore(
+        denseScore,
+        lexicalScore,
+        denseWeight,
+      );
 
-      // 6. Lọc ngưỡng cứng tau = 0.60 (chấp nhận ngoại lệ nếu khớp mã quy chế chính xác)
+      // 6. Lọc theo ngưỡng tương đồng cấu hình (mặc định 0.45)
       const isExactCodeMatch = trimmedQuery
         .toLowerCase()
         .includes(chunk.document.documentCode.toLowerCase());
-      const tier = this.resolveTier(denseScore);
+      const tier = this.resolveTier(
+        denseScore,
+        highTierThreshold,
+        similarityThreshold,
+      );
 
       if (
-        denseScore >= SIMILARITY_THRESHOLD ||
-        hybridScore >= SIMILARITY_THRESHOLD ||
-        (isExactCodeMatch && hybridScore >= SIMILARITY_THRESHOLD)
+        denseScore >= similarityThreshold ||
+        hybridScore >= similarityThreshold ||
+        (isExactCodeMatch && hybridScore >= similarityThreshold)
       ) {
         scoredChunks.push({
           chunkId: chunk.id,
@@ -227,7 +254,7 @@ export class HybridRetrievalService implements OnApplicationBootstrap {
   }
 
   /**
-   * Trích xuất các terms từ khóa loại bỏ hư từ
+   * Trích xuất các terms từ khóa loại bỏ hư từ, tách thêm cặp số+đơn vị (vd: 5kg -> 5kg, kg)
    */
   private extractLexicalTerms(text: string): Set<string> {
     const cleaned = text.toLowerCase();
@@ -238,11 +265,22 @@ export class HybridRetrievalService implements OnApplicationBootstrap {
     const result = new Set<string>();
 
     for (const token of tokens) {
-      if (token.length >= 2 && !COMMON_STOP_WORDS.has(token)) {
+      const isNumeric = /^\d+$/.test(token);
+      if ((token.length >= 2 || isNumeric) && !COMMON_STOP_WORDS.has(token)) {
         result.add(token);
+        const unitMatch = token.match(/^(\d+)([a-z]{2,})$/i);
+        if (unitMatch) {
+          result.add(unitMatch[1]);
+          result.add(unitMatch[2]);
+        }
       }
     }
     return result;
+  }
+
+  calculateLexicalScore(query: string, content: string): number {
+    const queryTerms = this.extractLexicalTerms(query);
+    return this.computeLexicalOverlap(queryTerms, content);
   }
 
   /**
@@ -272,6 +310,10 @@ export class HybridRetrievalService implements OnApplicationBootstrap {
     if (!this.prisma.aiKnowledgeDocument || !this.prisma.aiKnowledgeChunk) {
       return;
     }
+
+    const settings = this.settingsService
+      ? await this.settingsService.getSettings()
+      : undefined;
 
     // 1. Kiểm tra tài liệu đã tồn tại hay chưa, nếu chưa thì nạp DEFAULT_KNOWLEDGE_DOCUMENTS
     for (const docData of DEFAULT_KNOWLEDGE_DOCUMENTS) {
@@ -336,6 +378,10 @@ export class HybridRetrievalService implements OnApplicationBootstrap {
         const chunks = this.textChunker.splitText(
           docData.rawContent,
           docData.hierarchyPath,
+          {
+            chunkSize: settings?.chunkSize,
+            chunkOverlap: settings?.chunkOverlap,
+          },
         );
         if (chunks.length > 0) {
           const passageTexts = chunks.map((c) => c.groundedContent);

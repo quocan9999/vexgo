@@ -64,4 +64,39 @@ describe('TextChunkerService', () => {
     const chunks = service.splitText('   \n\n   ', '[Header]');
     expect(chunks).toEqual([]);
   });
+
+  it('should split by Markdown headings and preserve complete numbered sub-sections within chunkSize', () => {
+    const policyMarkdown = `# Quy chế hành lý VexGo
+
+## 1. Quy định chung
+
+### 1.1. Hành lý xách tay
+Hành khách được mang tối đa \`7 kg\` lên khoang hành khách miễn phí.
+
+### 1.2. Hành lý ký gửi
+Trọng lượng miễn cước tối đa \`20 kg\` / hành khách. Quá cước tính phí \`15.000 VNĐ / kg\`.
+
+## 2. Vật nuôi
+Chó mèo dưới \`5 kg\` phải đặt trong lồng chuyên dụng dưới gầm xe.`;
+
+    const hierarchyPath = '[Quy chế VexGo] > [Hành lý]';
+    const chunks = service.splitText(policyMarkdown, hierarchyPath, {
+      chunkSize: 220,
+      chunkOverlap: 40,
+    });
+
+    expect(chunks.length).toBeGreaterThanOrEqual(2);
+    for (const chunk of chunks) {
+      expect(chunk.rawContent.length).toBeLessThanOrEqual(220);
+      expect(chunk.headerPrefix).toBe(hierarchyPath);
+    }
+
+    const luggageCheckedChunk = chunks.find((c) => c.rawContent.includes('1.2. Hành lý ký gửi'));
+    expect(luggageCheckedChunk).toBeDefined();
+    expect(luggageCheckedChunk!.rawContent).toContain('15.000 VNĐ / kg');
+
+    const petChunk = chunks.find((c) => c.rawContent.includes('2. Vật nuôi'));
+    expect(petChunk).toBeDefined();
+    expect(petChunk!.rawContent).toContain('5 kg');
+  });
 });

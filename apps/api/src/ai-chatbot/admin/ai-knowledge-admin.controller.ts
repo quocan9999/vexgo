@@ -3,6 +3,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseIntPipe,
   Patch,
@@ -48,6 +50,22 @@ export class AiKnowledgeAdminController {
     @CurrentPrincipal() principal: AuthPrincipal,
   ) {
     return this.knowledgeAdminService.getDocuments(query, principal);
+  }
+
+  @Post('reindex-all')
+  @HttpCode(HttpStatus.OK)
+  @RequireRoles('SUPER_ADMIN')
+  @ApiOperation({
+    summary: 'Đánh chỉ mục lại toàn bộ tài liệu tri thức (Super Admin)',
+    description:
+      'Phân đoạn lại (re-chunk) và tạo lại vector embedding cho toàn bộ tài liệu hiện có theo cấu hình Chunk Size và Chunk Overlap mới nhất.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Đánh chỉ mục lại toàn bộ tài liệu thành công.',
+  })
+  async reindexAllDocuments(@CurrentPrincipal() principal: AuthPrincipal) {
+    return this.knowledgeAdminService.reindexAllDocuments(principal);
   }
 
   @Get(':id')

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { BadRequestException } from '@nestjs/common';
 import { AiChatbotSettingsService } from '../../../src/ai-chatbot/admin/ai-chatbot-settings.service.js';
 import { AiChatbotSettingsController } from '../../../src/ai-chatbot/admin/ai-chatbot-settings.controller.js';
 import type { PrismaService } from '../../../src/prisma/prisma.service.js';
@@ -35,6 +36,12 @@ describe('AiChatbotSettingsService & Controller (Super Admin Settings)', () => {
           leaseDurationSeconds: 60,
           contextHistoryLimit: 10,
           temperature: 0.15,
+          chunkSize: 900,
+          chunkOverlap: 150,
+          similarityThreshold: 0.45,
+          highTierThreshold: 0.7,
+          topK: 5,
+          denseWeight: 0.7,
         }),
       );
     });
@@ -115,6 +122,94 @@ describe('AiChatbotSettingsService & Controller (Super Admin Settings)', () => {
       });
 
       expect(res.data.idempotencyTtlDays).toBe(21);
+    });
+  });
+
+  describe('RAG Parameter Cross-field Validation', () => {
+    it('should update RAG settings when values satisfy constraints', async () => {
+      mockPrisma.aiChatbotSetting.findUnique.mockResolvedValueOnce({
+        id: 1,
+        idempotencyTtlDays: 7,
+        leaseDurationSeconds: 60,
+        contextHistoryLimit: 10,
+        temperature: '0.15',
+        chunkSize: 900,
+        chunkOverlap: 150,
+        similarityThreshold: '0.45',
+        highTierThreshold: '0.70',
+        topK: 5,
+        denseWeight: '0.70',
+        updatedAt: new Date(),
+      });
+      mockPrisma.aiChatbotSetting.upsert.mockResolvedValueOnce({
+        id: 1,
+        idempotencyTtlDays: 7,
+        leaseDurationSeconds: 60,
+        contextHistoryLimit: 10,
+        temperature: '0.15',
+        chunkSize: 1000,
+        chunkOverlap: 200,
+        similarityThreshold: '0.50',
+        highTierThreshold: '0.75',
+        topK: 8,
+        denseWeight: '0.70',
+        updatedAt: new Date(),
+      });
+
+      const res = await service.updateSettings({
+        chunkSize: 1000,
+        chunkOverlap: 200,
+        similarityThreshold: 0.5,
+        highTierThreshold: 0.75,
+        topK: 8,
+      });
+
+      expect(res.chunkSize).toBe(1000);
+      expect(res.chunkOverlap).toBe(200);
+      expect(res.similarityThreshold).toBe(0.5);
+      expect(res.topK).toBe(8);
+    });
+
+    it('should reject chunkOverlap >= chunkSize', async () => {
+      mockPrisma.aiChatbotSetting.findUnique.mockResolvedValueOnce({
+        id: 1,
+        idempotencyTtlDays: 7,
+        leaseDurationSeconds: 60,
+        contextHistoryLimit: 10,
+        temperature: '0.15',
+        chunkSize: 900,
+        chunkOverlap: 150,
+        similarityThreshold: '0.45',
+        highTierThreshold: '0.70',
+        topK: 5,
+        denseWeight: '0.70',
+        updatedAt: new Date(),
+      });
+
+      await expect(
+        service.updateSettings({ chunkSize: 400, chunkOverlap: 400 }),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('should reject similarityThreshold >= highTierThreshold', async () => {
+      mockPrisma.aiChatbotSetting.findUnique.mockResolvedValueOnce({
+        id: 1,
+        idempotencyTtlDays: 7,
+        leaseDurationSeconds: 60,
+        contextHistoryLimit: 10,
+        temperature: '0.15',
+        chunkSize: 900,
+        chunkOverlap: 150,
+        similarityThreshold: '0.45',
+        highTierThreshold: '0.70',
+        topK: 5,
+        denseWeight: '0.70',
+        updatedAt: new Date(),
+      });
+
+      await expect(
+        service.updateSettings({ similarityThreshold: 0.75, highTierThreshold: 0.7 }),
+      ).rejects.toThrow(BadRequestException);
     });
   });
 });

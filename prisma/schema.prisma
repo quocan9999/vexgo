@@ -1198,6 +1198,12 @@ model AiChatbotSetting {
   leaseDurationSeconds Int      @default(60) @db.Int
   contextHistoryLimit  Int      @default(10) @db.Int
   temperature          Decimal  @default(0.15) @db.Decimal(3, 2)
+  chunkSize            Int      @default(900) @db.Int
+  chunkOverlap         Int      @default(150) @db.Int
+  similarityThreshold  Decimal  @default(0.45) @db.Decimal(3, 2)
+  highTierThreshold    Decimal  @default(0.70) @db.Decimal(3, 2)
+  topK                 Int      @default(5) @db.Int
+  denseWeight          Decimal  @default(0.70) @db.Decimal(3, 2)
   updatedAt            DateTime @default(now()) @updatedAt @db.DateTime(0)
 }
 

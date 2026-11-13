@@ -341,4 +341,100 @@ describe('AiKnowledgeAdminService', () => {
       ).rejects.toThrow(ForbiddenException);
     });
   });
+
+  describe('7. Dynamic chunk settings & reindexAllDocuments', () => {
+    it('should pass dynamic chunkSize and chunkOverlap from settingsService on createDocument', async () => {
+      const mockSettingsService = {
+        getSettings: vi.fn().mockResolvedValue({
+          chunkSize: 1200,
+          chunkOverlap: 200,
+        }),
+      };
+
+      const configuredService = new AiKnowledgeAdminService(
+        mockPrisma,
+        mockEmbeddingProvider,
+        mockTextChunker,
+        mockSettingsService as any,
+      );
+
+      vi.mocked(mockPrisma.aiKnowledgeDocument.findUnique).mockResolvedValue(null);
+      vi.mocked(mockPrisma.aiKnowledgeDocument.create).mockResolvedValue({
+        id: 20,
+        documentCode: 'DOC-BAG',
+      } as any);
+      vi.mocked(mockPrisma.aiKnowledgeDocument.findUnique).mockResolvedValueOnce(null);
+
+      await configuredService.createDocument(
+        {
+          documentCode: 'DOC-BAG',
+          title: 'Quy định hành lý',
+          category: 'CHINH_SACH_HANH_LY',
+          scope: 'GLOBAL',
+          hierarchyPath: '[Quy chế] > [Hành lý]',
+          rawContent: 'Nội dung hành lý mẫu',
+        },
+        superAdminPrincipal,
+      );
+
+      expect(mockTextChunker.splitText).toHaveBeenCalledWith(
+        'Nội dung hành lý mẫu',
+        '[Quy chế] > [Hành lý]',
+        { chunkSize: 1200, chunkOverlap: 200 },
+      );
+    });
+
+    it('should allow SUPER_ADMIN to reindex all documents using latest chunk settings', async () => {
+      const mockSettingsService = {
+        getSettings: vi.fn().mockResolvedValue({
+          chunkSize: 1000,
+          chunkOverlap: 180,
+        }),
+      };
+
+      const configuredService = new AiKnowledgeAdminService(
+        mockPrisma,
+        mockEmbeddingProvider,
+        mockTextChunker,
+        mockSettingsService as any,
+      );
+
+      vi.mocked(mockPrisma.aiKnowledgeDocument.findMany).mockResolvedValue([
+        {
+          id: 1,
+          documentCode: 'DOC-1',
+          hierarchyPath: '[A] > [1]',
+          rawContent: 'Nội dung tài liệu 1',
+        },
+        {
+          id: 2,
+          documentCode: 'DOC-2',
+          hierarchyPath: '[A] > [2]',
+          rawContent: 'Nội dung tài liệu 2',
+        },
+      ] as any);
+
+      const res = await configuredService.reindexAllDocuments(superAdminPrincipal);
+
+      expect(mockTextChunker.splitText).toHaveBeenCalledTimes(2);
+      expect(mockTextChunker.splitText).toHaveBeenCalledWith(
+        'Nội dung tài liệu 1',
+        '[A] > [1]',
+        { chunkSize: 1000, chunkOverlap: 180 },
+      );
+      expect(mockPrisma.aiKnowledgeChunk.deleteMany).toHaveBeenCalledTimes(2);
+      expect(mockPrisma.aiKnowledgeChunk.create).toHaveBeenCalledTimes(2);
+      expect(res.data).toEqual({
+        totalDocuments: 2,
+        reindexedDocuments: 2,
+        totalChunks: 2,
+      });
+    });
+
+    it('should forbid TENANT_ADMIN from calling reindexAllDocuments', async () => {
+      await expect(service.reindexAllDocuments(tenantAdminPrincipal)).rejects.toThrow(
+        ForbiddenException,
+      );
+    });
+  });
 });
