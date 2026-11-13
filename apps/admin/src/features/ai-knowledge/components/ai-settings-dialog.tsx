@@ -3,12 +3,17 @@
 import { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  DatabaseZap,
   HelpCircle,
   Info,
   Loader2,
+  RefreshCw,
+  RotateCcw,
   Save,
+  Settings2,
   Sliders,
 } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/action-button';
 import {
@@ -21,10 +26,11 @@ import {
 } from '@/components/ui/dialog';
 import { Field, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   getAiSettings,
+  reindexAllKnowledgeDocuments,
   updateAiSettings,
-  type AiChatbotSettings,
 } from '../services/ai-knowledge-service';
 
 interface AiSettingsDialogProps {
@@ -32,65 +38,85 @@ interface AiSettingsDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-interface SettingInfoDetail {
-  title: string;
-  badge: string;
-  description: string;
-  example: string;
-  recommendation: string;
+type SettingInfoKey =
+  | 'idempotencyTtlDays'
+  | 'leaseDurationSeconds'
+  | 'contextHistoryLimit'
+  | 'temperature'
+  | 'chunkSize'
+  | 'chunkOverlap'
+  | 'similarityThreshold'
+  | 'highTierThreshold'
+  | 'topK'
+  | 'denseWeight'
+  | 'reindexAction';
+
+interface SettingValuesState {
+  idempotencyTtlDays: number;
+  leaseDurationSeconds: number;
+  contextHistoryLimit: number;
+  temperature: number;
+  chunkSize: number;
+  chunkOverlap: number;
+  similarityThreshold: number;
+  highTierThreshold: number;
+  topK: number;
+  denseWeight: number;
 }
 
-const SETTING_INFO_DICTIONARY: Record<string, SettingInfoDetail> = {
-  idempotencyTtlDays: {
-    title: 'Thời gian lưu vết yêu cầu (Idempotency TTL)',
-    badge: '1 – 90 ngày',
-    description:
-      'Khoảng thời gian máy chủ ghi nhớ một yêu cầu đã được xử lý để chống việc gửi trùng lặp câu hỏi khi thiết bị của khách hàng bị chập chờn kết nối mạng hoặc timeout.',
-    example:
-      'Khách hàng gửi "Tìm xe đi Đà Lạt", mạng 4G bị ngắt trước khi nhận câu trả lời. Hai phút sau khi có mạng, ứng dụng tự động gửi lại yêu cầu: Hệ thống nhận diện mã yêu cầu cũ và trả về ngay kết quả đã lưu trong 0.01 giây, không gọi lại mô hình AI (Groq LLM) và không bị nhân đôi tin nhắn trong khung chat.',
-    recommendation: 'Khuyến nghị: 7 ngày (đủ để đối soát và tự động dọn dẹp bộ nhớ đệm).',
-  },
-  leaseDurationSeconds: {
-    title: 'Thời hạn khóa xử lý (Lease Duration / Crash Window)',
-    badge: '10 – 300 giây',
-    description:
-      'Thời gian máy chủ tạm thời khóa độc quyền một yêu cầu đang trong tiến trình xử lý, ngăn chặn việc nhiều luồng/máy chủ cùng gọi AI song song, đồng thời tự động mở khóa nếu máy chủ bị mất điện hoặc restart đột ngột.',
-    example:
-      'Nếu khách hàng sốt ruột bấm nút Gửi 5 lần liên tiếp trong 2 giây, các lần bấm sau sẽ bị chặn lại vì yêu cầu đầu tiên đang giữ khóa. Trường hợp máy chủ bị sập giữa chừng, sau đúng thời hạn này khóa sẽ hết hiệu lực, cho phép lượt gửi tiếp theo được nhận lại và xử lý bình thường mà không bị kẹt vĩnh viễn ở trạng thái "Đang xử lý".',
-    recommendation: 'Khuyến nghị: 60 giây (đủ thời gian cho các câu truy vấn RAG phức tạp).',
-  },
-  contextHistoryLimit: {
-    title: 'Số tin nhắn ngữ cảnh lịch sử (Context History Limit)',
-    badge: '0 – 50 tin nhắn',
-    description:
-      'Số lượng tin nhắn gần nhất trong phiên hội thoại được đưa vào đầu vào cho mô hình AI đọc, giúp AI có "trí nhớ" để thấu hiểu các câu hỏi nối tiếp của khách hàng.',
-    example:
-      'Tin 1: "Tìm xe từ Sài Gòn đi Nha Trang ngày mai." -> Tin 2: "Có chuyến tối không?". Nếu có nạp lịch sử, AI đọc lại tin 1 và hiểu ngay "chuyến tối" là chuyến đi Nha Trang ngày mai. Nếu đặt là 0, AI sẽ mất trí nhớ và phải hỏi lại khách.',
-    recommendation: 'Khuyến nghị: 10 tin nhắn gần nhất (vừa đủ nhớ ngữ cảnh, vừa phản hồi nhanh và tiết kiệm chi phí token).',
-  },
-  temperature: {
-    title: 'Nhiệt độ sinh phản hồi của AI (LLM Temperature)',
-    badge: '0.0 – 1.0',
-    description:
-      'Thước đo mức độ "sáng tạo bay bổng" so với "chính xác kỷ luật" của mô hình ngôn ngữ lớn. Giá trị càng thấp, câu trả lời càng nghiêm túc, tuân thủ tuyệt đối quy định và tránh bịa đặt thông tin (hallucination).',
-    example:
-      'Với mức 0.15: AI trích xuất chính xác theo điều khoản "Trẻ em dưới 5 tuổi được miễn vé". Nếu đặt mức cao (như 0.8), AI có thể tự sáng tác thêm "Trẻ 6-7 tuổi nếu ngoan ngoãn cũng được linh động miễn vé", dẫn đến sai lệch chính sách nhà xe.',
-    recommendation: 'Khuyến nghị: 0.15 (chuẩn VexGo đảm bảo tính chính xác và an toàn nghiệp vụ cao nhất).',
-  },
+const DEFAULT_SETTINGS_STATE: SettingValuesState = {
+  idempotencyTtlDays: 7,
+  leaseDurationSeconds: 60,
+  contextHistoryLimit: 10,
+  temperature: 0.15,
+  chunkSize: 900,
+  chunkOverlap: 150,
+  similarityThreshold: 0.45,
+  highTierThreshold: 0.7,
+  topK: 5,
+  denseWeight: 0.7,
 };
 
+interface FieldDescriptor {
+  key: keyof SettingValuesState;
+  min: number;
+  max: number;
+  step?: string;
+}
+
+const GENERAL_FIELDS: FieldDescriptor[] = [
+  { key: 'idempotencyTtlDays', min: 1, max: 90, step: '1' },
+  { key: 'leaseDurationSeconds', min: 10, max: 300, step: '1' },
+  { key: 'contextHistoryLimit', min: 2, max: 50, step: '1' },
+  { key: 'temperature', min: 0, max: 1, step: '0.01' },
+];
+
+const RAG_FIELDS: FieldDescriptor[] = [
+  { key: 'chunkSize', min: 300, max: 2000, step: '50' },
+  { key: 'chunkOverlap', min: 0, max: 500, step: '10' },
+  { key: 'similarityThreshold', min: 0.2, max: 0.9, step: '0.01' },
+  { key: 'highTierThreshold', min: 0.5, max: 0.95, step: '0.01' },
+  { key: 'topK', min: 1, max: 15, step: '1' },
+  { key: 'denseWeight', min: 0.1, max: 0.95, step: '0.05' },
+];
+
 export function AiSettingsDialog({ open, onOpenChange }: AiSettingsDialogProps) {
+  const t = useTranslations('aiKnowledge.settings');
+
+  const [activeTab, setActiveTab] = useState<'general' | 'rag'>('general');
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [reindexing, setReindexing] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [validationError, setValidationError] = useState<string | null>(null);
 
-  const [idempotencyTtlDays, setIdempotencyTtlDays] = useState(7);
-  const [leaseDurationSeconds, setLeaseDurationSeconds] = useState(60);
-  const [contextHistoryLimit, setContextHistoryLimit] = useState(10);
-  const [temperature, setTemperature] = useState(0.15);
+  const [values, setValues] = useState<SettingValuesState>(DEFAULT_SETTINGS_STATE);
+  const [initialChunkValues, setInitialChunkValues] = useState({
+    chunkSize: DEFAULT_SETTINGS_STATE.chunkSize,
+    chunkOverlap: DEFAULT_SETTINGS_STATE.chunkOverlap,
+  });
 
-  // State cho Info dialog giải thích chi tiết
-  const [infoKey, setInfoKey] = useState<string | null>(null);
+  const [infoKey, setInfoKey] = useState<SettingInfoKey | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -99,18 +125,35 @@ export function AiSettingsDialog({ open, onOpenChange }: AiSettingsDialogProps) 
     async function fetchSettings() {
       setLoading(true);
       setLoadError(null);
+      setValidationError(null);
       try {
         const data = await getAiSettings();
         if (!isCancelled) {
-          setIdempotencyTtlDays(data.idempotencyTtlDays);
-          setLeaseDurationSeconds(data.leaseDurationSeconds);
-          setContextHistoryLimit(data.contextHistoryLimit);
-          setTemperature(data.temperature);
+          const nextValues: SettingValuesState = {
+            idempotencyTtlDays: data.idempotencyTtlDays ?? DEFAULT_SETTINGS_STATE.idempotencyTtlDays,
+            leaseDurationSeconds:
+              data.leaseDurationSeconds ?? DEFAULT_SETTINGS_STATE.leaseDurationSeconds,
+            contextHistoryLimit:
+              data.contextHistoryLimit ?? DEFAULT_SETTINGS_STATE.contextHistoryLimit,
+            temperature: data.temperature ?? DEFAULT_SETTINGS_STATE.temperature,
+            chunkSize: data.chunkSize ?? DEFAULT_SETTINGS_STATE.chunkSize,
+            chunkOverlap: data.chunkOverlap ?? DEFAULT_SETTINGS_STATE.chunkOverlap,
+            similarityThreshold:
+              data.similarityThreshold ?? DEFAULT_SETTINGS_STATE.similarityThreshold,
+            highTierThreshold:
+              data.highTierThreshold ?? DEFAULT_SETTINGS_STATE.highTierThreshold,
+            topK: data.topK ?? DEFAULT_SETTINGS_STATE.topK,
+            denseWeight: data.denseWeight ?? DEFAULT_SETTINGS_STATE.denseWeight,
+          };
+          setValues(nextValues);
+          setInitialChunkValues({
+            chunkSize: nextValues.chunkSize,
+            chunkOverlap: nextValues.chunkOverlap,
+          });
         }
       } catch (err: unknown) {
         if (!isCancelled) {
-          const msg =
-            err instanceof Error ? err.message : 'Không thể tải cấu hình AI.';
+          const msg = err instanceof Error && err.message ? err.message : '__LOAD_ERROR__';
           setLoadError(msg);
         }
       } finally {
@@ -124,255 +167,358 @@ export function AiSettingsDialog({ open, onOpenChange }: AiSettingsDialogProps) 
     };
   }, [open]);
 
+  const handleFieldChange = (key: keyof SettingValuesState, raw: string) => {
+    setValidationError(null);
+    const parsed = Number(raw);
+    setValues((prev) => ({
+      ...prev,
+      [key]: Number.isFinite(parsed) ? parsed : 0,
+    }));
+  };
+
+  const handleResetDefaults = () => {
+    setValidationError(null);
+    setValues(DEFAULT_SETTINGS_STATE);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setValidationError(null);
+
+    if (values.chunkOverlap >= values.chunkSize) {
+      setValidationError(t('validationChunkOrder'));
+      setActiveTab('rag');
+      return;
+    }
+
+    if (values.similarityThreshold >= values.highTierThreshold) {
+      setValidationError(t('validationThresholdOrder'));
+      setActiveTab('rag');
+      return;
+    }
+
     setSaving(true);
     try {
       await updateAiSettings({
-        idempotencyTtlDays: Number(idempotencyTtlDays),
-        leaseDurationSeconds: Number(leaseDurationSeconds),
-        contextHistoryLimit: Number(contextHistoryLimit),
-        temperature: Number(temperature),
+        idempotencyTtlDays: Number(values.idempotencyTtlDays),
+        leaseDurationSeconds: Number(values.leaseDurationSeconds),
+        contextHistoryLimit: Number(values.contextHistoryLimit),
+        temperature: Number(values.temperature),
+        chunkSize: Number(values.chunkSize),
+        chunkOverlap: Number(values.chunkOverlap),
+        similarityThreshold: Number(values.similarityThreshold),
+        highTierThreshold: Number(values.highTierThreshold),
+        topK: Number(values.topK),
+        denseWeight: Number(values.denseWeight),
       });
-      toast.success('Cập nhật cấu hình hệ thống AI thành công!');
+      toast.success(t('saveSuccessToast'));
       onOpenChange(false);
     } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : 'Cập nhật cấu hình thất bại.';
+      const msg = err instanceof Error ? err.message : t('saveErrorToast');
+      setValidationError(msg);
       toast.error(msg);
     } finally {
       setSaving(false);
     }
   };
 
-  const currentInfo = infoKey ? SETTING_INFO_DICTIONARY[infoKey] : null;
+  const handleReindexAll = async () => {
+    setReindexing(true);
+    try {
+      const result = await reindexAllKnowledgeDocuments();
+      setInitialChunkValues({
+        chunkSize: values.chunkSize,
+        chunkOverlap: values.chunkOverlap,
+      });
+      toast.success(
+        t('reindexSuccessToast', {
+          reindexedDocuments: result.reindexedDocuments,
+          totalDocuments: result.totalDocuments,
+          totalChunks: result.totalChunks,
+        }),
+      );
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : t('reindexErrorToast');
+      toast.error(msg);
+    } finally {
+      setReindexing(false);
+    }
+  };
+
+  const chunkSettingsChanged =
+    values.chunkSize !== initialChunkValues.chunkSize ||
+    values.chunkOverlap !== initialChunkValues.chunkOverlap;
+
+  const renderSettingField = (field: FieldDescriptor) => {
+    const label = t(`fields.${field.key}.label`);
+    const unit = t(`fields.${field.key}.unit`);
+    const shortDesc = t(`fields.${field.key}.shortDesc`);
+
+    return (
+      <Field
+        key={field.key}
+        className="rounded-lg border border-slate-200/80 bg-slate-50/40 p-3.5"
+      >
+        <div className="flex items-start justify-between gap-2">
+          <FieldLabel
+            htmlFor={field.key}
+            className="flex items-center gap-1.5 text-[13px] font-semibold text-slate-900 leading-snug"
+          >
+            <span>{label}</span>
+            <button
+              type="button"
+              aria-label={t('viewInfoAria', { label })}
+              onClick={() => setInfoKey(field.key)}
+              className="text-slate-400 hover:text-blue-600 transition-colors cursor-pointer shrink-0 rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+            >
+              <Info className="size-4" />
+            </button>
+          </FieldLabel>
+        </div>
+
+        <div className="mt-1.5 flex flex-col gap-1.5">
+          <Input
+            id={field.key}
+            type="number"
+            min={field.min}
+            max={field.max}
+            step={field.step}
+            required
+            value={values[field.key]}
+            onChange={(e) => handleFieldChange(field.key, e.target.value)}
+            disabled={saving || reindexing}
+            className="h-9 bg-white font-mono text-sm tabular-nums"
+          />
+          <span className="text-[11px] font-mono text-slate-500">{unit}</span>
+          <p className="text-xs text-slate-600 leading-relaxed">{shortDesc}</p>
+        </div>
+      </Field>
+    );
+  };
 
   return (
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className="max-w-xl">
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-lg font-semibold">
-              <Sliders className="w-5 h-5 text-primary" />
-              Cấu hình tham số hệ thống Trợ lý ảo AI
+            <DialogTitle className="flex items-center gap-2 text-lg font-bold text-slate-900">
+              <Sliders className="size-5 text-blue-600 shrink-0" />
+              {t('title')}
             </DialogTitle>
-            <DialogDescription>
-              Tinh chỉnh các tham số vận hành cho mô hình AI, bộ nhớ ngữ cảnh và cơ chế chống gửi trùng lặp.
+            <DialogDescription className="text-xs text-slate-600">
+              {t('description')}
             </DialogDescription>
           </DialogHeader>
 
           {loading ? (
-            <div className="flex flex-col items-center justify-center py-10 gap-2">
-              <Loader2 className="w-8 h-8 animate-spin text-primary" />
-              <p className="text-sm text-muted-foreground">Đang tải cấu hình AI...</p>
+            <div className="flex flex-col items-center justify-center py-12 gap-2.5">
+              <Loader2 className="size-7 animate-spin text-blue-600" />
+              <p className="text-sm text-slate-600">{t('loading')}</p>
             </div>
           ) : loadError ? (
-            <div className="flex items-center gap-2 p-3 text-sm text-destructive bg-destructive/10 rounded-lg">
-              <AlertCircle className="w-4 h-4 flex-shrink-0" />
-              <p>{loadError}</p>
+            <div className="flex items-center gap-2 p-3 text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg">
+              <AlertCircle className="size-4 shrink-0" />
+              <p>{loadError === '__LOAD_ERROR__' ? t('loadErrorToast') : loadError}</p>
             </div>
           ) : (
-            <form id="ai-settings-form" onSubmit={handleSubmit} className="space-y-4 py-2">
-              {/* 1. Idempotency TTL */}
-              <Field>
-                <div className="flex items-center justify-between mb-1">
-                  <FieldLabel htmlFor="idempotencyTtlDays" className="flex items-center gap-1.5 font-medium text-sm">
-                    Thời gian lưu vết yêu cầu (Idempotency TTL)
-                    <button
-                      type="button"
-                      aria-label="Thông tin Idempotency TTL"
-                      onClick={() => setInfoKey('idempotencyTtlDays')}
-                      className="text-muted-foreground hover:text-primary transition-colors focus:outline-none"
-                    >
-                      <Info className="w-4 h-4" />
-                    </button>
-                  </FieldLabel>
-                  <span className="text-xs text-muted-foreground">Đơn vị: Ngày</span>
+            <form id="ai-settings-form" noValidate onSubmit={handleSubmit} className="space-y-4 pt-1">
+              {validationError && (
+                <div className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700">
+                  <AlertCircle className="size-4 shrink-0 mt-0.5" />
+                  <span>{validationError}</span>
                 </div>
-                <Input
-                  id="idempotencyTtlDays"
-                  type="number"
-                  min={1}
-                  max={90}
-                  required
-                  value={idempotencyTtlDays}
-                  onChange={(e) => setIdempotencyTtlDays(Number(e.target.value))}
-                  placeholder="Ví dụ: 7"
-                />
-                <p className="text-xs text-muted-foreground mt-1">
-                  Thời hạn lưu kết quả đệm để chống gửi trùng khi mất mạng (từ 1 đến 90 ngày).
-                </p>
-              </Field>
+              )}
 
-              {/* 2. Lease Duration */}
-              <Field>
-                <div className="flex items-center justify-between mb-1">
-                  <FieldLabel htmlFor="leaseDurationSeconds" className="flex items-center gap-1.5 font-medium text-sm">
-                    Thời hạn khóa xử lý (Lease Duration)
-                    <button
-                      type="button"
-                      aria-label="Thông tin Thời hạn khóa xử lý"
-                      onClick={() => setInfoKey('leaseDurationSeconds')}
-                      className="text-muted-foreground hover:text-primary transition-colors focus:outline-none"
-                    >
-                      <Info className="w-4 h-4" />
-                    </button>
-                  </FieldLabel>
-                  <span className="text-xs text-muted-foreground">Đơn vị: Giây</span>
-                </div>
-                <Input
-                  id="leaseDurationSeconds"
-                  type="number"
-                  min={10}
-                  max={300}
-                  required
-                  value={leaseDurationSeconds}
-                  onChange={(e) => setLeaseDurationSeconds(Number(e.target.value))}
-                  placeholder="Ví dụ: 60"
-                />
-                <p className="text-xs text-muted-foreground mt-1">
-                  Thời hạn giữ khóa tránh tranh chấp luồng và tự giải phóng khi máy chủ gặp sự cố (10 đến 300 giây).
-                </p>
-              </Field>
+              <Tabs
+                value={activeTab}
+                onValueChange={(v) => setActiveTab(v === 'rag' ? 'rag' : 'general')}
+                className="w-full"
+              >
+                <TabsList className="grid w-full grid-cols-2">
+                  <TabsTrigger value="general" className="text-xs sm:text-[13px] gap-1.5">
+                    <Settings2 className="size-3.5 shrink-0" />
+                    <span className="truncate">{t('tabGeneral')}</span>
+                  </TabsTrigger>
+                  <TabsTrigger value="rag" className="text-xs sm:text-[13px] gap-1.5">
+                    <DatabaseZap className="size-3.5 shrink-0" />
+                    <span className="truncate">{t('tabRag')}</span>
+                  </TabsTrigger>
+                </TabsList>
 
-              {/* 3. Context History Limit */}
-              <Field>
-                <div className="flex items-center justify-between mb-1">
-                  <FieldLabel htmlFor="contextHistoryLimit" className="flex items-center gap-1.5 font-medium text-sm">
-                    Số tin nhắn ngữ cảnh lịch sử
-                    <button
-                      type="button"
-                      aria-label="Thông tin Số tin nhắn ngữ cảnh"
-                      onClick={() => setInfoKey('contextHistoryLimit')}
-                      className="text-muted-foreground hover:text-primary transition-colors focus:outline-none"
-                    >
-                      <Info className="w-4 h-4" />
-                    </button>
-                  </FieldLabel>
-                  <span className="text-xs text-muted-foreground">Đơn vị: Tin nhắn</span>
-                </div>
-                <Input
-                  id="contextHistoryLimit"
-                  type="number"
-                  min={0}
-                  max={50}
-                  required
-                  value={contextHistoryLimit}
-                  onChange={(e) => setContextHistoryLimit(Number(e.target.value))}
-                  placeholder="Ví dụ: 10"
-                />
-                <p className="text-xs text-muted-foreground mt-1">
-                  Số tin nhắn gần nhất nạp vào LLM để hiểu câu hỏi nối tiếp (từ 0 đến 50 tin nhắn).
-                </p>
-              </Field>
+                <TabsContent value="general" className="pt-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    {GENERAL_FIELDS.map(renderSettingField)}
+                  </div>
+                </TabsContent>
 
-              {/* 4. Temperature */}
-              <Field>
-                <div className="flex items-center justify-between mb-1">
-                  <FieldLabel htmlFor="temperature" className="flex items-center gap-1.5 font-medium text-sm">
-                    Nhiệt độ sinh phản hồi (LLM Temperature)
-                    <button
-                      type="button"
-                      aria-label="Thông tin Nhiệt độ sinh phản hồi"
-                      onClick={() => setInfoKey('temperature')}
-                      className="text-muted-foreground hover:text-primary transition-colors focus:outline-none"
+                <TabsContent value="rag" className="space-y-4 pt-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    {RAG_FIELDS.map(renderSettingField)}
+                  </div>
+
+                  {chunkSettingsChanged && (
+                    <div
+                      role="status"
+                      className="flex items-start gap-2.5 rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900"
                     >
-                      <Info className="w-4 h-4" />
-                    </button>
-                  </FieldLabel>
-                  <span className="text-xs text-muted-foreground">Thang đo: 0.0 – 1.0</span>
-                </div>
-                <Input
-                  id="temperature"
-                  type="number"
-                  step="0.01"
-                  min={0.0}
-                  max={1.0}
-                  required
-                  value={temperature}
-                  onChange={(e) => setTemperature(Number(e.target.value))}
-                  placeholder="Ví dụ: 0.15"
-                />
-                <p className="text-xs text-muted-foreground mt-1">
-                  Mức độ sáng tạo vs chính xác của AI. Giá trị thấp (0.15) giúp câu trả lời chuẩn quy chế, tránh bịa đặt.
-                </p>
-              </Field>
+                      <AlertCircle className="size-4 text-amber-600 shrink-0 mt-0.5" />
+                      <p className="leading-relaxed font-medium">
+                        {t('reindexReminderBanner')}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Option A: Proactive Re-index All card with Info icon */}
+                  <div className="rounded-lg border border-blue-200/80 bg-blue-50/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-1.5">
+                        <h4 className="text-[13px] font-semibold text-slate-900">
+                          {t('reindexCardTitle')}
+                        </h4>
+                        <button
+                          type="button"
+                          aria-label={t('reindexInfoAria')}
+                          onClick={() => setInfoKey('reindexAction')}
+                          className="text-blue-600 hover:text-blue-800 transition-colors cursor-pointer rounded-full p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                        >
+                          <Info className="size-4" />
+                        </button>
+                      </div>
+                      <p className="text-xs text-slate-600 leading-relaxed">
+                        {t('reindexCardDesc')}
+                      </p>
+                    </div>
+
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={saving || reindexing}
+                      onClick={handleReindexAll}
+                      className="shrink-0 gap-1.5 border-blue-300 bg-white text-blue-700 hover:bg-blue-50"
+                    >
+                      {reindexing ? (
+                        <>
+                          <Loader2 className="size-3.5 animate-spin" />
+                          {t('reindexingBtn')}
+                        </>
+                      ) : (
+                        <>
+                          <RefreshCw className="size-3.5" />
+                          {t('reindexBtn')}
+                        </>
+                      )}
+                    </Button>
+                  </div>
+                </TabsContent>
+              </Tabs>
             </form>
           )}
 
-          <DialogFooter className="mt-4 gap-2">
+          <DialogFooter className="mt-4 flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2 pt-3 border-t border-slate-200">
             <Button
               type="button"
-              variant="outline"
-              disabled={saving}
-              onClick={() => onOpenChange(false)}
+              variant="ghost"
+              size="sm"
+              disabled={loading || saving || reindexing}
+              onClick={handleResetDefaults}
+              className="gap-1.5 text-slate-600 hover:text-slate-900 self-start sm:self-auto"
             >
-              Hủy
+              <RotateCcw className="size-3.5" />
+              {t('resetDefaultsBtn')}
             </Button>
-            <Button
-              type="submit"
-              form="ai-settings-form"
-              disabled={loading || saving}
-              className="gap-1.5"
-            >
-              {saving ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Đang lưu...
-                </>
-              ) : (
-                <>
-                  <Save className="w-4 h-4" />
-                  Lưu cấu hình
-                </>
-              )}
-            </Button>
+
+            <div className="flex items-center justify-end gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={saving || reindexing}
+                onClick={() => onOpenChange(false)}
+              >
+                {t('cancelBtn')}
+              </Button>
+              <Button
+                type="submit"
+                form="ai-settings-form"
+                disabled={loading || saving || reindexing}
+                className="gap-1.5"
+              >
+                {saving ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" />
+                    {t('savingBtn')}
+                  </>
+                ) : (
+                  <>
+                    <Save className="size-4" />
+                    {t('saveBtn')}
+                  </>
+                )}
+              </Button>
+            </div>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Info Dialog Giải thích chi tiết theo yêu cầu người dùng */}
-      <Dialog open={Boolean(infoKey)} onOpenChange={(open) => !open && setInfoKey(null)}>
+      {/* Info Explainer Dialog */}
+      <Dialog open={Boolean(infoKey)} onOpenChange={(isOpen) => !isOpen && setInfoKey(null)}>
         <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base font-semibold">
-              <HelpCircle className="w-5 h-5 text-primary flex-shrink-0" />
-              {currentInfo?.title}
-            </DialogTitle>
-            <DialogDescription className="inline-block">
-              <span className="inline-block px-2 py-0.5 mt-1 text-xs font-medium rounded-full bg-primary/10 text-primary">
-                Phạm vi: {currentInfo?.badge}
-              </span>
-            </DialogDescription>
-          </DialogHeader>
+          {infoKey && (
+            <>
+              <DialogHeader>
+                <DialogTitle className="flex items-center gap-2 text-base font-bold text-slate-900">
+                  <HelpCircle className="size-5 text-blue-600 shrink-0" />
+                  {t(`fields.${infoKey}.label`)}
+                </DialogTitle>
+                <DialogDescription className="pt-1">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 text-xs font-medium rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+                    {t('infoDefaultLabel')} {t(`fields.${infoKey}.defaultValue`)}
+                  </span>
+                </DialogDescription>
+              </DialogHeader>
 
-          <div className="space-y-3 py-2 text-sm">
-            <div>
-              <h4 className="font-medium text-foreground mb-1">Mục đích và ý nghĩa:</h4>
-              <p className="text-muted-foreground leading-relaxed">{currentInfo?.description}</p>
-            </div>
+              <div className="space-y-3 py-2 text-xs sm:text-[13px]">
+                <div>
+                  <h4 className="font-semibold text-slate-900 mb-1">
+                    {t('infoWhatTitle')}
+                  </h4>
+                  <p className="text-slate-600 leading-relaxed">
+                    {t(`fields.${infoKey}.whatIsIt`)}
+                  </p>
+                </div>
 
-            <div className="p-3 bg-muted/60 rounded-lg border border-border/50">
-              <h4 className="font-medium text-foreground mb-1 flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-amber-500 inline-block" />
-                Ví dụ thực tế:
-              </h4>
-              <p className="text-xs text-muted-foreground leading-relaxed">{currentInfo?.example}</p>
-            </div>
+                <div className="p-3 bg-slate-50 rounded-lg border border-slate-200/80">
+                  <h4 className="font-semibold text-slate-900 mb-1 flex items-center gap-1.5">
+                    <span className="size-2 rounded-full bg-amber-500 inline-block" />
+                    {t('infoWhenTitle')}
+                  </h4>
+                  <p className="text-slate-600 leading-relaxed">
+                    {t(`fields.${infoKey}.whenToAdjust`)}
+                  </p>
+                </div>
 
-            <p className="text-xs text-primary font-medium">{currentInfo?.recommendation}</p>
-          </div>
+                <div className="p-3 bg-blue-50/50 rounded-lg border border-blue-200/70">
+                  <h4 className="font-semibold text-blue-900 mb-1">
+                    {t('infoImpactTitle')}
+                  </h4>
+                  <p className="text-blue-800 leading-relaxed">
+                    {t(`fields.${infoKey}.impact`)}
+                  </p>
+                </div>
+              </div>
 
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="default"
-              size="sm"
-              onClick={() => setInfoKey(null)}
-            >
-              Đã hiểu
-            </Button>
-          </DialogFooter>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="default"
+                  size="sm"
+                  onClick={() => setInfoKey(null)}
+                >
+                  {t('infoUnderstoodBtn')}
+                </Button>
+              </DialogFooter>
+            </>
+          )}
         </DialogContent>
       </Dialog>
     </>

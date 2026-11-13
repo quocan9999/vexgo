@@ -7,6 +7,7 @@ import {
   toggleKnowledgeDocumentStatus,
   updateKnowledgeDocument,
   sendTestChatMessage,
+  reindexAllKnowledgeDocuments,
 } from '@/features/ai-knowledge/services/ai-knowledge-service';
 import type { AiKnowledgeDocumentItem } from '@/features/ai-knowledge/types/ai-knowledge';
 
@@ -201,5 +202,28 @@ describe('AiKnowledgeService (Admin API Client)', () => {
     });
     expect(result.reply).toBe('Quy định hành lý cho phép 20kg miễn phí.');
     expect(result.citations.length).toBe(1);
+  });
+
+  it('9. should trigger POST /reindex-all and unwrap { data } result', async () => {
+    state.fetch.mockResolvedValue(
+      response({
+        data: {
+          totalDocuments: 5,
+          reindexedDocuments: 5,
+          totalChunks: 18,
+        },
+      }),
+    );
+
+    const result = await reindexAllKnowledgeDocuments();
+
+    const [url, init] = state.fetch.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe('http://localhost:4002/api/v1/ai-chatbot/admin/documents/reindex-all');
+    expect(init.method).toBe('POST');
+    expect(result).toEqual({
+      totalDocuments: 5,
+      reindexedDocuments: 5,
+      totalChunks: 18,
+    });
   });
 });

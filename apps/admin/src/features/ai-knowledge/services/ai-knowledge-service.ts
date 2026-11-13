@@ -166,6 +166,12 @@ export interface AiChatbotSettings {
   leaseDurationSeconds: number;
   contextHistoryLimit: number;
   temperature: number;
+  chunkSize: number;
+  chunkOverlap: number;
+  similarityThreshold: number;
+  highTierThreshold: number;
+  topK: number;
+  denseWeight: number;
   updatedAt: string;
 }
 
@@ -174,6 +180,18 @@ export interface UpdateAiSettingsInput {
   leaseDurationSeconds?: number;
   contextHistoryLimit?: number;
   temperature?: number;
+  chunkSize?: number;
+  chunkOverlap?: number;
+  similarityThreshold?: number;
+  highTierThreshold?: number;
+  topK?: number;
+  denseWeight?: number;
+}
+
+export interface ReindexAllResult {
+  totalDocuments: number;
+  reindexedDocuments: number;
+  totalChunks: number;
 }
 
 function getSettingsApiUrl() {
@@ -195,6 +213,14 @@ export async function updateAiSettings(
     body: JSON.stringify(input),
   });
   const json = await handleApiResponse<{ data: AiChatbotSettings }>(response);
+  return json.data;
+}
+
+export async function reindexAllKnowledgeDocuments(): Promise<ReindexAllResult> {
+  const response = await adminApiFetch(getDocumentsApiUrl('/reindex-all'), {
+    method: 'POST',
+  });
+  const json = await handleApiResponse<{ data: ReindexAllResult }>(response);
   return json.data;
 }
 
