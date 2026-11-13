@@ -1597,7 +1597,8 @@
     "viewTicket": "Xem vé điện tử",
     "seatsLeft": "Còn {count} ghế",
     "details": "Chi tiết",
-    "contactOperator": "Liên hệ"
+    "contactOperator": "Liên hệ",
+    "botErrorReply": "Xin lỗi, hiện tại kết nối đến hệ thống AI đang gặp gián đoạn. Bạn có thể thử lại hoặc bấm nút dưới đây để kết nối trực tiếp với nhân viên hỗ trợ nhé!"
   },
   "promotions": {
     "badge": "Ưu đãi VexGo",

@@ -1597,7 +1597,8 @@
     "viewTicket": "View e-ticket",
     "seatsLeft": "{count} seats left",
     "details": "Details",
-    "contactOperator": "Contact"
+    "contactOperator": "Contact",
+    "botErrorReply": "Sorry, the connection to our AI assistant is currently interrupted. Please try again or tap the button below to chat directly with our support team!"
   },
   "promotions": {
     "badge": "VexGo Offers",

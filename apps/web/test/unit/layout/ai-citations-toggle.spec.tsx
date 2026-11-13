@@ -1,7 +1,11 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SupportWidget } from '@/components/layout/support-widget';
 import { aiChatbotService } from '@/features/ai-chatbot/services/ai-chatbot.service';
+import viMessages from '@/messages/vi.json';
+import enMessages from '@/messages/en.json';
+import { setTestLocale } from '../../setup-vitest';
 
 vi.mock('@/features/support-chat/components/customer-support-chat', () => ({
   CustomerSupportChat: () => <div data-testid="mock-customer-support-chat">Mock CSKH</div>,
@@ -16,7 +20,9 @@ vi.mock('@/features/ai-chatbot/services/ai-chatbot.service', () => ({
 
 describe('SupportWidget Customer Web Clean Output (Phase 03)', () => {
   beforeEach(() => {
+    setTestLocale('vi');
     window.sessionStorage.clear();
+    window.localStorage.clear();
     vi.clearAllMocks();
   });
 
@@ -51,10 +57,10 @@ describe('SupportWidget Customer Web Clean Output (Phase 03)', () => {
     expect(screen.queryByTestId('ai-citation-toggle-button')).toBeNull();
 
     // 3. Gửi tin nhắn hỏi chính sách
-    const input = screen.getByPlaceholderText('Nhập câu hỏi hoặc yêu cầu hỗ trợ...');
+    const input = screen.getByPlaceholderText(viMessages.chat.askQuestionPlaceholder);
     fireEvent.change(input, { target: { value: 'Chính sách hoàn vé thế nào?' } });
 
-    const sendBtn = screen.getByRole('button', { name: 'Gửi tin nhắn' });
+    const sendBtn = screen.getByRole('button', { name: viMessages.chat.send });
     await act(async () => {
       fireEvent.click(sendBtn);
     });
@@ -90,10 +96,10 @@ describe('SupportWidget Customer Web Clean Output (Phase 03)', () => {
 
     fireEvent.click(screen.getByTestId('ai-bot-floating-button'));
 
-    const input = screen.getByPlaceholderText('Nhập câu hỏi hoặc yêu cầu hỗ trợ...');
+    const input = screen.getByPlaceholderText(viMessages.chat.askQuestionPlaceholder);
     fireEvent.change(input, { target: { value: 'Thời gian hoàn tiền' } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+      fireEvent.click(screen.getByRole('button', { name: viMessages.chat.send }));
     });
 
     // 1. Đã format **Thời gian hoàn tiền** thành thẻ strong in đậm thực thụ
@@ -146,10 +152,10 @@ describe('SupportWidget Customer Web Clean Output (Phase 03)', () => {
 
     fireEvent.click(screen.getByTestId('ai-bot-floating-button'));
 
-    const input = screen.getByPlaceholderText('Nhập câu hỏi hoặc yêu cầu hỗ trợ...');
+    const input = screen.getByPlaceholderText(viMessages.chat.askQuestionPlaceholder);
     fireEvent.change(input, { target: { value: 'Tìm xe đi Đà Lạt' } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+      fireEvent.click(screen.getByRole('button', { name: viMessages.chat.send }));
     });
 
     // Không có trích dẫn
@@ -161,7 +167,7 @@ describe('SupportWidget Customer Web Clean Output (Phase 03)', () => {
     expect(screen.getByText(/300.000\s*đ/)).toBeTruthy();
 
     // Vẫn hiển thị nút gặp CSKH
-    expect(screen.getByText('Gặp CSKH')).toBeTruthy();
+    expect(screen.getByText(viMessages.chat.quickMeetStaff)).toBeTruthy();
   });
 
   it('converts markdown tables to clean bullet text without pipe characters or raw uuid', async () => {
@@ -183,10 +189,10 @@ Chúc bạn có chuyến đi suôn sẻ!`,
 
     fireEvent.click(screen.getByTestId('ai-bot-floating-button'));
 
-    const input = screen.getByPlaceholderText('Nhập câu hỏi hoặc yêu cầu hỗ trợ...');
+    const input = screen.getByPlaceholderText(viMessages.chat.askQuestionPlaceholder);
     fireEvent.change(input, { target: { value: 'Tìm xe ngày 15/11' } });
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Gửi tin nhắn' }));
+      fireEvent.click(screen.getByRole('button', { name: viMessages.chat.send }));
     });
 
     // 1. Không còn dấu hiệu bảng markdown raw (|---|) hay mã UUID
@@ -198,5 +204,70 @@ Chúc bạn có chuyến đi suôn sẻ!`,
     expect(thanhBuoi).toBeDefined();
     expect(screen.getAllByText(/Giờ khởi hành: 06:00/).length).toBe(2);
     expect(screen.getByText(/Giá \(VNĐ\): 270 000/)).toBeTruthy();
+  });
+
+  it('renders headings, inline code, italic, numbered lists, quotes, divider, and strips unsafe links', async () => {
+    vi.mocked(aiChatbotService.sendMessage).mockResolvedValueOnce({
+      reply: [
+        '### 1.2. Hành lý ký gửi (xếp tại khoang hành lý dưới gầm xe)',
+        '- Trọng lượng miễn cước: Tối đa `20 kg` / hành khách.',
+        '- Phụ phí hành lý quá cước: `15.000 VNĐ / kg` theo *biểu giá nhà xe*.',
+        '---',
+        '1. Vui lòng xuất trình vé tại quầy.',
+        '> Lưu ý mang theo giấy tờ tùy thân [Kiểm tra](javascript:alert(1)).',
+      ].join('\n'),
+      sessionToken: 'test-session',
+      intent: 'POLICY_QUERY',
+      requiresHumanHandoff: false,
+      latencyMs: 95,
+      citations: [],
+    });
+
+    render(<SupportWidget />);
+
+    fireEvent.click(screen.getByTestId('ai-bot-floating-button'));
+    const input = screen.getByPlaceholderText(viMessages.chat.askQuestionPlaceholder);
+    fireEvent.change(input, { target: { value: 'Hành lý ký gửi tối đa bao nhiêu kg?' } });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: viMessages.chat.send }));
+    });
+
+    // Heading rendered cleanly without raw '###'
+    expect(screen.getByText('1.2. Hành lý ký gửi (xếp tại khoang hành lý dưới gầm xe)')).toBeTruthy();
+    expect(screen.queryByText(/###/)).toBeNull();
+
+    // Inline code rendered inside <code> without literal backticks
+    const weightCode = screen.getByText('20 kg');
+    expect(weightCode.tagName).toBe('CODE');
+    expect(screen.queryByText(/`20 kg`/)).toBeNull();
+
+    const feeCode = screen.getByText('15.000 VNĐ / kg');
+    expect(feeCode.tagName).toBe('CODE');
+
+    // Italic rendered inside <em>
+    const italicEl = screen.getByText('biểu giá nhà xe');
+    expect(italicEl.tagName).toBe('EM');
+
+    // Ordered list marker rendered
+    expect(screen.getByText('1.')).toBeTruthy();
+    expect(screen.getByText('Vui lòng xuất trình vé tại quầy.')).toBeTruthy();
+
+    // Unsafe javascript: scheme stripped to plain text (no <a> rendered)
+    expect(screen.getByText(/Kiểm tra/)).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Kiểm tra' })).toBeNull();
+  });
+
+  it('renders localized English widget chrome and greeting when locale is en', async () => {
+    window.localStorage.clear();
+    render(
+      <NextIntlClientProvider locale="en" messages={enMessages}>
+        <SupportWidget />
+      </NextIntlClientProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId('ai-bot-floating-button'));
+    expect(screen.getByText(enMessages.chat.aiBotTitle)).toBeTruthy();
+    expect(screen.getByText(enMessages.chat.botInitialGreeting)).toBeTruthy();
+    expect(screen.getByPlaceholderText(enMessages.chat.askQuestionPlaceholder)).toBeTruthy();
   });
 });
