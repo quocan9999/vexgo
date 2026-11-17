@@ -3,18 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
-  createKnowledgeDocument,
   deleteKnowledgeDocument,
   getKnowledgeDocuments,
   toggleKnowledgeDocumentStatus,
-  updateKnowledgeDocument,
 } from '../services/ai-knowledge-service';
 import type {
   AiKnowledgeDocumentItem,
   AiKnowledgeScope,
-  CreateKnowledgeDocumentInput,
   PaginatedKnowledgeDocuments,
-  UpdateKnowledgeDocumentInput,
 } from '../types/ai-knowledge';
 
 export interface UseAiKnowledgeOptions {
@@ -126,39 +122,6 @@ export function useAiKnowledge(options?: UseAiKnowledgeOptions) {
     }
   };
 
-  const handleCreate = async (input: CreateKnowledgeDocumentInput) => {
-    try {
-      const created = await createKnowledgeDocument(input);
-      toast.success(
-        `Đã tạo tài liệu [${created.documentCode}] và đánh chỉ mục vector thành công!`,
-      );
-      refresh();
-      return created;
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : 'Không thể tạo mới tài liệu.';
-      toast.error(msg);
-      throw err;
-    }
-  };
-
-  const handleUpdate = async (
-    id: number,
-    input: UpdateKnowledgeDocumentInput,
-  ) => {
-    try {
-      const updated = await updateKnowledgeDocument(id, input);
-      toast.success(`Đã cập nhật tài liệu [${updated.documentCode}] thành công!`);
-      refresh();
-      return updated;
-    } catch (err: unknown) {
-      const msg =
-        err instanceof Error ? err.message : 'Không thể cập nhật tài liệu.';
-      toast.error(msg);
-      throw err;
-    }
-  };
-
   return {
     documents: data?.data ?? [],
     meta: data?.meta ?? { page: 1, pageSize: 10, totalItems: 0, totalPages: 1 },
@@ -200,7 +163,5 @@ export function useAiKnowledge(options?: UseAiKnowledgeOptions) {
     refresh,
     handleToggleStatus,
     handleDelete,
-    handleCreate,
-    handleUpdate,
   };
 }

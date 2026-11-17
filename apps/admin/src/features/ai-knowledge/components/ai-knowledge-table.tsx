@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import {
   Eye,
   FileText,
@@ -27,8 +28,6 @@ import {
 
 interface AiKnowledgeTableProps {
   documents: AiKnowledgeDocumentItem[];
-  onViewDetail: (doc: AiKnowledgeDocumentItem) => void;
-  onEdit: (doc: AiKnowledgeDocumentItem) => void;
   onToggleStatus: (doc: AiKnowledgeDocumentItem) => void;
   onDelete: (doc: AiKnowledgeDocumentItem) => void;
   isTenantScope?: boolean;
@@ -36,8 +35,6 @@ interface AiKnowledgeTableProps {
 
 export function AiKnowledgeTable({
   documents,
-  onViewDetail,
-  onEdit,
   onToggleStatus,
   onDelete,
   isTenantScope = false,
@@ -85,12 +82,15 @@ export function AiKnowledgeTable({
               >
                 {/* 1. Mã & Tiêu đề */}
                 <TableCell className="align-top py-3.5">
-                  <div className="flex flex-col gap-1">
+                  <Link
+                    href={`/ai-knowledge/${doc.id}`}
+                    className="group flex flex-col gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-md"
+                  >
                     <div className="flex items-center gap-1.5 font-mono text-xs font-semibold text-primary">
                       <FileText className="size-3.5 text-primary/70 shrink-0" />
                       <span>{doc.documentCode}</span>
                     </div>
-                    <span className="font-semibold text-foreground text-sm leading-snug">
+                    <span className="font-semibold text-foreground text-sm leading-snug group-hover:text-primary transition-colors">
                       {doc.title}
                     </span>
                     <span
@@ -99,7 +99,7 @@ export function AiKnowledgeTable({
                     >
                       {doc.hierarchyPath}
                     </span>
-                  </div>
+                  </Link>
                 </TableCell>
 
                 {/* 2. Danh mục */}
@@ -142,10 +142,11 @@ export function AiKnowledgeTable({
                 <TableCell className="align-top py-3.5 text-right">
                   <div className="flex items-center justify-end gap-1">
                     <Button
+                      nativeButton={false}
+                      render={<Link href={`/ai-knowledge/${doc.id}`} />}
                       variant="ghost"
                       size="icon-sm"
                       title={t('table.viewTitle')}
-                      onClick={() => onViewDetail(doc)}
                       className="text-muted-foreground hover:text-foreground"
                     >
                       <Eye className="size-4" />
@@ -162,10 +163,11 @@ export function AiKnowledgeTable({
                     ) : (
                       <>
                         <Button
+                          nativeButton={false}
+                          render={<Link href={`/ai-knowledge/${doc.id}/edit`} />}
                           variant="ghost"
                           size="icon-sm"
                           title={t('table.editTitle')}
-                          onClick={() => onEdit(doc)}
                           className="text-muted-foreground hover:text-foreground"
                         >
                           <Pencil className="size-4" />

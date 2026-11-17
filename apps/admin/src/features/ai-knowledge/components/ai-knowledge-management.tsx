@@ -1,11 +1,11 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { Plus, Bot, Sliders } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { AdminPageHeader } from '@/components/admin/admin-page-header';
 import {
-  ResourceCreateAction,
   ResourcePagination,
   ResourceRefreshAction,
   ResourceState,
@@ -28,8 +28,6 @@ import {
   type AiKnowledgeScope,
 } from '../types/ai-knowledge';
 import { AiKnowledgeDeleteDialog } from './ai-knowledge-delete-dialog';
-import { AiKnowledgeDetailDialog } from './ai-knowledge-detail-dialog';
-import { AiKnowledgeFormDialog } from './ai-knowledge-form-dialog';
 import { AiKnowledgeTable } from './ai-knowledge-table';
 import { AiKnowledgeTestDialog } from './ai-knowledge-test-dialog';
 import { AiSettingsDialog } from './ai-settings-dialog';
@@ -58,31 +56,12 @@ export function AiKnowledgeManagement() {
     refresh,
     handleToggleStatus,
     handleDelete,
-    handleCreate,
-    handleUpdate,
   } = useAiKnowledge({ isTenantScope });
 
-  const [formOpen, setFormOpen] = useState(false);
   const [selectedDoc, setSelectedDoc] = useState<AiKnowledgeDocumentItem | null>(null);
-  const [detailOpen, setDetailOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [testDialogOpen, setTestDialogOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-
-  const handleOpenCreate = () => {
-    setSelectedDoc(null);
-    setFormOpen(true);
-  };
-
-  const handleOpenEdit = (doc: AiKnowledgeDocumentItem) => {
-    setSelectedDoc(doc);
-    setFormOpen(true);
-  };
-
-  const handleOpenDetail = (doc: AiKnowledgeDocumentItem) => {
-    setSelectedDoc(doc);
-    setDetailOpen(true);
-  };
 
   const handleOpenDelete = (doc: AiKnowledgeDocumentItem) => {
     setSelectedDoc(doc);
@@ -137,10 +116,13 @@ export function AiKnowledgeManagement() {
                 {t('management.testRagBtn')}
               </Button>
               <ResourceRefreshAction loading={loading} onClick={refresh} />
-              <ResourceCreateAction
-                label={t('management.createBtn')}
-                onClick={handleOpenCreate}
-              />
+              <Button
+                nativeButton={false}
+                render={<Link href="/ai-knowledge/create" />}
+              >
+                <Plus aria-hidden />
+                {t('management.createBtn')}
+              </Button>
             </div>
           }
         />
@@ -204,8 +186,12 @@ export function AiKnowledgeManagement() {
                 : t('management.emptyInitialDesc')}
             </p>
             <div className="pt-2">
-              <Button size="sm" onClick={handleOpenCreate}>
-                <Plus className="size-4 mr-1.5" />
+              <Button
+                nativeButton={false}
+                render={<Link href="/ai-knowledge/create" />}
+                size="sm"
+              >
+                <Plus className="size-4 mr-1.5" aria-hidden />
                 {t('management.addFirstBtn')}
               </Button>
             </div>
@@ -214,8 +200,6 @@ export function AiKnowledgeManagement() {
           <div className="flex flex-col gap-4">
             <AiKnowledgeTable
               documents={documents}
-              onViewDetail={handleOpenDetail}
-              onEdit={handleOpenEdit}
               onToggleStatus={handleToggleStatus}
               onDelete={handleOpenDelete}
               isTenantScope={isTenantScope}
@@ -233,23 +217,6 @@ export function AiKnowledgeManagement() {
             />
           </div>
         )}
-
-        {/* Dialog thêm / sửa quy chế */}
-        <AiKnowledgeFormDialog
-          open={formOpen}
-          onOpenChange={setFormOpen}
-          document={selectedDoc}
-          onSubmitCreate={handleCreate}
-          onSubmitUpdate={handleUpdate}
-          isTenantScope={isTenantScope}
-        />
-
-        {/* Drawer xem chi tiết & đối soát Chunks */}
-        <AiKnowledgeDetailDialog
-          open={detailOpen}
-          onOpenChange={setDetailOpen}
-          document={selectedDoc}
-        />
 
         {/* Dialog xác nhận xóa */}
         <AiKnowledgeDeleteDialog
