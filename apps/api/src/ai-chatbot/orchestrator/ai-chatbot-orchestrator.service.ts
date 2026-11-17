@@ -134,6 +134,7 @@ export interface ChatbotRequest {
   khachHangId?: number;
   taiKhoanId?: number;
   requestId?: string;
+  sandbox?: boolean;
 }
 
 export interface CitationItem {
@@ -293,64 +294,88 @@ ${userQuery}
     const rawMessage = request.message.trim();
     const cleanNormalized = removeVietnameseDiacritics(rawMessage);
 
-    // 1. Quản lý phiên hội thoại AI (Session)
+    // 1. Quản lý phiên hội thoại AI (Session) - bỏ qua khi chạy Admin Sandbox RAG Debugger
     let sessionToken = request.sessionToken?.trim() || crypto.randomUUID();
     let sessionId: number | undefined;
     let resolvedKhachHangId = request.khachHangId;
 
-    try {
-      if (request.taiKhoanId) {
-        const customer = await this.prisma.khachHang.findUnique({
-          where: { taiKhoanId: request.taiKhoanId },
-          select: { khachHangId: true },
-        });
-        if (!customer)
-          throw new ForbiddenException({
-            error: 'AI_CUSTOMER_REQUIRED',
-            message: 'Vui lòng dùng tài khoản khách hàng để bắt đầu hội thoại.',
+    if (request.sandbox) {
+      resolvedKhachHangId = undefined;
+    } else {
+      try {
+        if (request.taiKhoanId) {
+          const customer = await this.prisma.khachHang.findUnique({
+            where: { taiKhoanId: request.taiKhoanId },
+            select: { khachHangId: true },
           });
-        resolvedKhachHangId = customer.khachHangId;
-      } else {
-        // Ownership only comes from the verified principal, never a caller hint.
-        resolvedKhachHangId = undefined;
-      }
-      const session = await this.prisma.aiChatSession.findUnique({
-        where: { sessionToken },
-        select: {
-          id: true,
-          khachHangId: true,
-          status: true,
-          updatedAt: true,
-          createdAt: true,
-        },
-      });
-      if (session) {
-        await assertAiSessionAccess(
-          this.prisma,
-          session.khachHangId,
-          request.taiKhoanId,
-        );
-        const lastActivityTime = new Date(
-          session.updatedAt || session.createdAt,
-        ).getTime();
-        const isExpired =
-          session.status === 'EXPIRED' ||
-          Date.now() - lastActivityTime > SESSION_INACTIVITY_TTL_MS;
+          if (!customer)
+            throw new ForbiddenException({
+              error: 'AI_CUSTOMER_REQUIRED',
+              message: 'Vui lòng dùng tài khoản khách hàng để bắt đầu hội thoại.',
+            });
+          resolvedKhachHangId = customer.khachHangId;
+        } else {
+          // Ownership only comes from the verified principal, never a caller hint.
+          resolvedKhachHangId = undefined;
+        }
+        const session = await this.prisma.aiChatSession.findUnique({
+          where: { sessionToken },
+          select: {
+            id: true,
+            khachHangId: true,
+            status: true,
+            updatedAt: true,
+            createdAt: true,
+          },
+        });
+        if (session) {
+          await assertAiSessionAccess(
+            this.prisma,
+            session.khachHangId,
+            request.taiKhoanId,
+          );
+          const lastActivityTime = new Date(
+            session.updatedAt || session.createdAt,
+          ).getTime();
+          const isExpired =
+            session.status === 'EXPIRED' ||
+            Date.now() - lastActivityTime > SESSION_INACTIVITY_TTL_MS;
 
-        if (isExpired) {
-          if (
-            session.status !== 'EXPIRED' &&
-            typeof this.prisma.aiChatSession?.update === 'function'
-          ) {
-            await this.prisma.aiChatSession
-              .update({
-                where: { id: session.id },
-                data: { status: 'EXPIRED' },
-              })
-              .catch(() => {});
+          if (isExpired) {
+            if (
+              session.status !== 'EXPIRED' &&
+              typeof this.prisma.aiChatSession?.update === 'function'
+            ) {
+              await this.prisma.aiChatSession
+                .update({
+                  where: { id: session.id },
+                  data: { status: 'EXPIRED' },
+                })
+                .catch(() => {});
+            }
+            // Sinh phiên mới thay thế phiên đã hết hạn
+            sessionToken = crypto.randomUUID();
+            const created = await this.prisma.aiChatSession.create({
+              data: {
+                sessionToken,
+                khachHangId: resolvedKhachHangId ?? null,
+                status: 'ACTIVE',
+              },
+            });
+            sessionId = created.id;
+          } else {
+            sessionId = session.id;
+            // Cập nhật updatedAt để gia hạn rolling TTL
+            if (typeof this.prisma.aiChatSession?.update === 'function') {
+              await this.prisma.aiChatSession
+                .update({
+                  where: { id: session.id },
+                  data: { updatedAt: new Date() },
+                })
+                .catch(() => {});
+            }
           }
-          // Sinh phiên mới thay thế phiên đã hết hạn
-          sessionToken = crypto.randomUUID();
+        } else {
           const created = await this.prisma.aiChatSession.create({
             data: {
               sessionToken,
@@ -359,40 +384,20 @@ ${userQuery}
             },
           });
           sessionId = created.id;
-        } else {
-          sessionId = session.id;
-          // Cập nhật updatedAt để gia hạn rolling TTL
-          if (typeof this.prisma.aiChatSession?.update === 'function') {
-            await this.prisma.aiChatSession
-              .update({
-                where: { id: session.id },
-                data: { updatedAt: new Date() },
-              })
-              .catch(() => {});
-          }
         }
-      } else {
-        const created = await this.prisma.aiChatSession.create({
-          data: {
-            sessionToken,
-            khachHangId: resolvedKhachHangId ?? null,
-            status: 'ACTIVE',
-          },
+        // Persist the question before acknowledging any normal/handoff reply.
+        await this.prisma.aiChatMessage.create({
+          data: { sessionId, role: 'USER', content: rawMessage },
         });
-        sessionId = created.id;
+      } catch (err) {
+        if (err instanceof ForbiddenException) throw err;
+        this.logger.warn('Could not persist AI session/question.');
+        throw new ServiceUnavailableException({
+          error: 'AI_HISTORY_UNAVAILABLE',
+          message:
+            'Chưa lưu được hội thoại. Vui lòng kiểm tra lại lịch sử trước khi gửi lại.',
+        });
       }
-      // Persist the question before acknowledging any normal/handoff reply.
-      await this.prisma.aiChatMessage.create({
-        data: { sessionId, role: 'USER', content: rawMessage },
-      });
-    } catch (err) {
-      if (err instanceof ForbiddenException) throw err;
-      this.logger.warn('Could not persist AI session/question.');
-      throw new ServiceUnavailableException({
-        error: 'AI_HISTORY_UNAVAILABLE',
-        message:
-          'Chưa lưu được hội thoại. Vui lòng kiểm tra lại lịch sử trước khi gửi lại.',
-      });
     }
 
     // 2. Kiểm tra các điều kiện Handoff tiên nghiệm (Prior Conditions 1, 2, 3)
@@ -408,6 +413,7 @@ ${userQuery}
         handoffReason: 'EXPLICIT_HUMAN_REQUEST',
         startTime,
         requestId: request.requestId,
+        sandbox: request.sandbox,
       });
     }
 
@@ -423,6 +429,7 @@ ${userQuery}
         handoffReason: 'NEGATIVE_SENTIMENT_CRISIS',
         startTime,
         requestId: request.requestId,
+        sandbox: request.sandbox,
       });
     }
 
@@ -438,6 +445,7 @@ ${userQuery}
         handoffReason: 'EMERGENCY_INCIDENT',
         startTime,
         requestId: request.requestId,
+        sandbox: request.sandbox,
       });
     }
 
@@ -568,6 +576,7 @@ ${userQuery}
           requiresHumanHandoff: false,
           startTime,
           requestId: request.requestId,
+          sandbox: request.sandbox,
         });
       }
 
@@ -744,6 +753,7 @@ ${userQuery}
         handoffReason: 'TOOL_EXECUTION_CONFLICT',
         startTime,
         requestId: request.requestId,
+        sandbox: request.sandbox,
       });
     }
 
@@ -787,6 +797,7 @@ ${userQuery}
         handoffReason: 'RAG_KNOWLEDGE_GAP',
         startTime,
         requestId: request.requestId,
+        sandbox: request.sandbox,
       });
     }
 
@@ -867,6 +878,7 @@ ${userQuery}
       requiresHumanHandoff: false,
       startTime,
       requestId: request.requestId,
+      sandbox: request.sandbox,
     });
   }
 
@@ -1614,6 +1626,7 @@ TrẢ LỜI NGẮN GỌN, LỊCH SỰ, RÕ RÀNG BẰNG TIẾNG VIỆT.`,
     handoffReason?: string;
     startTime: number;
     requestId?: string;
+    sandbox?: boolean;
   }): Promise<ChatbotResponse> {
     const latencyMs = Date.now() - params.startTime;
 
@@ -1649,7 +1662,7 @@ TrẢ LỜI NGẮN GỌN, LỊCH SỰ, RÕ RÀNG BẰNG TIẾNG VIỆT.`,
             'Chưa xác nhận được việc lưu câu trả lời. Vui lòng kiểm tra lịch sử trước khi gửi lại.',
         });
       }
-    } else {
+    } else if (!params.sandbox) {
       throw new ServiceUnavailableException({
         error: 'AI_HISTORY_UNAVAILABLE',
         message: 'Chưa lưu được hội thoại.',

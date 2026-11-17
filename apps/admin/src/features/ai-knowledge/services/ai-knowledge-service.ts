@@ -146,7 +146,7 @@ export async function sendTestChatMessage(
   message: string,
   sessionToken?: string,
 ): Promise<AiChatTestResponse> {
-  const response = await adminApiFetch(getChatbotApiUrl('/messages'), {
+  const response = await adminApiFetch(getChatbotApiUrl('/admin/test-chat'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ message, sessionToken }),

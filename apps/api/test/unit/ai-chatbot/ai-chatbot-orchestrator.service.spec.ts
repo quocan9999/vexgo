@@ -321,5 +321,38 @@ Chúc bạn có chuyến đi vui vẻ!`;
         response.reply.indexOf('1.2. Hành lý ký gửi'),
       );
     });
+
+    it('should execute Admin sandbox test without requiring KhachHang or persisting AiChatSession/AiChatMessage', async () => {
+      vi.mocked(mockPrisma.aiChatSession.create).mockClear();
+      vi.mocked(mockPrisma.aiChatMessage.create).mockClear();
+      vi.mocked(mockRetrievalService.retrieve).mockResolvedValueOnce([
+        {
+          chunkId: 77,
+          documentId: 50,
+          documentCode: 'DOC-OTP-SAFETY',
+          documentTitle: 'Quy định bảo mật OTP',
+          hierarchyPath: '[Bảo mật] > [Xác thực OTP]',
+          rawContent: 'Nhân viên VexGo không bao giờ yêu cầu khách hàng cung cấp mã OTP.',
+          groundedContent: '...',
+          denseScore: 0.88,
+          lexicalScore: 0.72,
+          hybridScore: 0.83,
+          tier: 'HIGH',
+        },
+      ]);
+
+      const response = await orchestrator.processUserMessage({
+        message: 'Nhân viên bảo tôi cung cấp OTP cho họ, tôi có nên cung cấp không?',
+        taiKhoanId: 9999,
+        sandbox: true,
+      });
+
+      expect(response.requiresHumanHandoff).toBe(false);
+      expect(response.citations).toHaveLength(1);
+      expect(response.citations[0].documentCode).toBe('DOC-OTP-SAFETY');
+      expect(response.reply).toContain('OTP');
+      expect(mockPrisma.aiChatSession.create).not.toHaveBeenCalled();
+      expect(mockPrisma.aiChatMessage.create).not.toHaveBeenCalled();
+    });
   });
 });

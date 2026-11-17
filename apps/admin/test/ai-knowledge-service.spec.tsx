@@ -194,7 +194,7 @@ describe('AiKnowledgeService (Admin API Client)', () => {
     const result = await sendTestChatMessage('Quy định hành lý mang theo ra sao?');
 
     const [url, init] = state.fetch.mock.calls[0] as [string, RequestInit];
-    expect(url).toBe('http://localhost:4002/api/v1/ai-chatbot/messages');
+    expect(url).toBe('http://localhost:4002/api/v1/ai-chatbot/admin/test-chat');
     expect(init.method).toBe('POST');
     expect(JSON.parse(String(init.body))).toEqual({
       message: 'Quy định hành lý mang theo ra sao?',
