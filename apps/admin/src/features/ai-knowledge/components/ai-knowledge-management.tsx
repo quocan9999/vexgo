@@ -89,22 +89,17 @@ export function AiKnowledgeManagement() {
     setDeleteOpen(true);
   };
 
-  const categoryFilterOptions = [
-    { value: '', label: t('management.allCategories') },
-    ...KNOWLEDGE_CATEGORY_OPTIONS.map((opt) => ({
-      value: opt.value,
-      label: t(`categories.${opt.value}`),
-    })),
-  ];
+  const categoryFilterOptions = KNOWLEDGE_CATEGORY_OPTIONS.map((opt) => ({
+    value: opt.value,
+    label: t(`categories.${opt.value}`),
+  }));
 
   const tenantScopeFilterOptions = [
-    { value: '', label: t('management.allScopes') },
     { value: 'GLOBAL', label: t('scopes.GLOBAL') },
     { value: 'TENANT', label: t('scopes.TENANT') },
   ];
 
   const statusFilterOptions = [
-    { value: '', label: t('management.allStatuses') },
     { value: 'true', label: t('management.statusActive') },
     { value: 'false', label: t('management.statusInactive') },
   ];
@@ -114,7 +109,7 @@ export function AiKnowledgeManagement() {
       activeSection="ai-knowledge"
       breadcrumbs={[{ label: t('management.breadcrumb') }]}
     >
-      <div className="flex flex-col gap-5 p-4 sm:p-6 max-w-7xl mx-auto w-full">
+      <div className="admin-page-content admin-ui space-y-6">
         {/* Header trang */}
         <AdminPageHeader
           title={t('management.pageTitle')}
@@ -151,17 +146,17 @@ export function AiKnowledgeManagement() {
         />
 
         {/* Thanh công cụ Tìm kiếm & Bộ lọc */}
-        <Card className="p-4 border-border/80 shadow-xs">
+        <Card className="gap-0 py-0 overflow-hidden border border-border/80 shadow-xs">
           <FilterToolbar>
             <SearchInput
               label={t('management.searchLabel')}
               value={searchInput}
               onChange={setSearchInput}
               placeholder={t('management.searchPlaceholder')}
-              className="max-w-xs"
             />
             <SelectFilter
               label={t('management.categoryFilterLabel')}
+              allLabel={t('management.allCategories')}
               value={category}
               onChange={setCategory}
               options={categoryFilterOptions}
@@ -169,6 +164,7 @@ export function AiKnowledgeManagement() {
             {isTenantScope && (
               <SelectFilter
                 label={t('management.scopeFilterLabel')}
+                allLabel={t('management.allScopes')}
                 value={scope}
                 onChange={(val) => setScope(val as AiKnowledgeScope | '')}
                 options={tenantScopeFilterOptions}
@@ -176,6 +172,7 @@ export function AiKnowledgeManagement() {
             )}
             <SelectFilter
               label={t('management.statusFilterLabel')}
+              allLabel={t('management.allStatuses')}
               value={isActive}
               onChange={(val) => setIsActive(val as '' | 'true' | 'false')}
               options={statusFilterOptions}

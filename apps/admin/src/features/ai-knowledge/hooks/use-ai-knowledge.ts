@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   createKnowledgeDocument,
@@ -29,6 +29,7 @@ export function useAiKnowledge(options?: UseAiKnowledgeOptions) {
 
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
+  const lastCommittedSearchRef = useRef('');
   const [category, setCategory] = useState<string>('');
   // Với Super Admin: mặc định scope là GLOBAL (chỉ quản lý chính sách toàn sàn)
   // Với Nhà xe: mặc định scope là '' (xem tất cả nguồn: của Super Admin + của nhà xe mình)
@@ -41,11 +42,16 @@ export function useAiKnowledge(options?: UseAiKnowledgeOptions) {
 
   // Debounce search input
   useEffect(() => {
+    const nextSearch = searchInput.trim();
+    if (nextSearch === lastCommittedSearchRef.current) {
+      return;
+    }
     const timer = setTimeout(() => {
-      setPage(1);
-      setSearch(searchInput.trim());
+      lastCommittedSearchRef.current = nextSearch;
       setLoading(true);
-    }, searchInput.trim() ? 300 : 0);
+      setPage(1);
+      setSearch(nextSearch);
+    }, nextSearch ? 300 : 0);
     return () => clearTimeout(timer);
   }, [searchInput]);
 
@@ -162,24 +168,28 @@ export function useAiKnowledge(options?: UseAiKnowledgeOptions) {
     setSearchInput,
     category,
     setCategory: (val: string) => {
+      if (val === category && page === 1) return;
       setLoading(true);
       setPage(1);
       setCategory(val);
     },
     scope,
     setScope: (val: AiKnowledgeScope | '') => {
+      if (val === scope && page === 1) return;
       setLoading(true);
       setPage(1);
       setScope(val);
     },
     isActive,
     setIsActive: (val: '' | 'true' | 'false') => {
+      if (val === isActive && page === 1) return;
       setLoading(true);
       setPage(1);
       setIsActive(val);
     },
     page,
     setPage: (p: number) => {
+      if (p === page) return;
       setLoading(true);
       setPage(p);
     },
