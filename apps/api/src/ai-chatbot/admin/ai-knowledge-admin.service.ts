@@ -55,20 +55,25 @@ export class AiKnowledgeAdminService {
     chunks: TextChunk[],
     embeddings: number[][],
   ): Promise<void> {
-    for (let i = 0; i < chunks.length; i++) {
-      const chunk = chunks[i];
-      const embedding = embeddings[i] || [];
-      await tx.aiKnowledgeChunk.create({
-        data: {
-          documentId,
-          chunkIndex: chunk.chunkIndex,
-          headerPrefix: chunk.headerPrefix,
-          rawContent: chunk.rawContent,
-          groundedContent: chunk.groundedContent,
-          embedding,
-          embeddingModel: 'jina-embeddings-v3',
-        },
-      });
+    if (chunks.length === 0) return;
+
+    const rows = chunks.map((chunk, i) => ({
+      documentId,
+      chunkIndex: chunk.chunkIndex,
+      headerPrefix: chunk.headerPrefix,
+      rawContent: chunk.rawContent,
+      groundedContent: chunk.groundedContent,
+      embedding: embeddings[i] || [],
+      embeddingModel: 'jina-embeddings-v3',
+    }));
+
+    if (typeof tx.aiKnowledgeChunk.createMany === 'function') {
+      await tx.aiKnowledgeChunk.createMany({ data: rows });
+      return;
+    }
+
+    for (const row of rows) {
+      await tx.aiKnowledgeChunk.create({ data: row });
     }
   }
 
