@@ -153,6 +153,7 @@ function setup({
       receiverPointId: 12,
       items: [
         {
+          input: { name: 'Hàng nhẹ', physicalType: 'Hàng nhẹ', tariffType: 'KIEN_HANG', quantity: 1, weight: 2 },
           loaiHangHoa: { loaiHangHoaId: 21, nhomSucChua: 'HANG_NHE' },
           effectiveUnitWeight: new Prisma.Decimal(2),
           totalWeight: new Prisma.Decimal(2),

@@ -1,6 +1,7 @@
 import {
   type CanActivate,
   type ExecutionContext,
+  ForbiddenException,
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -98,6 +99,11 @@ export class AccessTokenGuard implements CanActivate {
               select: {
                 nhanVienId: true,
                 nhaXeId: true,
+                nhaXe: {
+                  select: {
+                    trangThai: true,
+                  },
+                },
               },
             },
             taiKhoanVaiTros: {
@@ -116,6 +122,15 @@ export class AccessTokenGuard implements CanActivate {
     });
     if (session) {
       await assertAccountActive(this.prisma, session.taiKhoan);
+      if (
+        session.taiKhoan.nhanVien?.nhaXe &&
+        session.taiKhoan.nhanVien.nhaXe.trangThai !== 'HOAT_DONG'
+      ) {
+        throw new ForbiddenException({
+          error: 'TENANT_INACTIVE',
+          message: 'Nhà xe hiện không hoạt động.',
+        });
+      }
     }
     if (
       !session ||

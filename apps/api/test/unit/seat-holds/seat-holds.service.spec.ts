@@ -171,16 +171,23 @@ describe('SeatHoldsService (Unit)', () => {
       expect(released).toBe(2);
       expect(prisma.giuCho.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { giuChoId: { in: [99] } },
+          where: { giuChoId: { in: [99] }, trangThai: 'DANG_GIU' },
           data: { trangThai: 'HET_HAN' },
         }),
       );
       expect(prisma.gheChuyenXe.updateMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: { giuChoId: { in: [99] }, trangThai: 'DANG_GIU' },
+          where: {
+            giuChoId: { in: [99] },
+            trangThai: 'DANG_GIU',
+            giuCho: { trangThai: 'HET_HAN' },
+          },
           data: { trangThai: 'TRONG', giuChoId: null },
         }),
       );
+      const giuChoOrder = prisma.giuCho.updateMany.mock.invocationCallOrder[0];
+      const gheOrder = prisma.gheChuyenXe.updateMany.mock.invocationCallOrder[0];
+      expect(giuChoOrder).toBeLessThan(gheOrder);
     });
   });
 
@@ -395,6 +402,30 @@ describe('SeatHoldsService (Unit)', () => {
       await expect(
         service.createSeatHold(50, [101], undefined, '0912345678'),
       ).rejects.toThrow(HttpException);
+    });
+
+    it('excludes active non-expired CHO_THANH_TOAN orders from spam count', async () => {
+      const countSpy = vi.fn().mockResolvedValue(0);
+      prisma.donGiaoDich = { count: countSpy };
+      const now = new Date('2026-12-01T12:00:00.000Z');
+
+      await service.assertNoSpamUnpaidBookings('0912345678', 10, now);
+
+      expect(countSpy).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          AND: expect.arrayContaining([
+            expect.objectContaining({
+              OR: [
+                { trangThai: 'DA_HUY' },
+                {
+                  trangThai: 'CHO_THANH_TOAN',
+                  ngayTao: { lte: new Date(now.getTime() - 10 * 60 * 1000) },
+                },
+              ],
+            }),
+          ]),
+        }),
+      });
     });
   });
 });

@@ -17,6 +17,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { EffectiveRolePermissionLoaderService } from '../auth/permissions/effective-role-permission-loader.service.js';
 import { PermissionResolverService } from '../auth/permissions/permission-resolver.service.js';
 import { requireAuthSecret } from '../auth/auth-secret.js';
+import { assertPrincipalScope } from '../auth/principal-scope.js';
 import {
   RealtimeSessionInvalidatorService,
   type RealtimeInvalidationHandler,
@@ -45,9 +46,15 @@ interface AccessTokenPayload {
   roles: string[];
 }
 
-export function isSocketOriginAllowed(origin: string | undefined): boolean {
+let activeGatewayConfigService: ConfigService | undefined;
+
+export function isSocketOriginAllowed(
+  origin: string | undefined,
+  configService?: ConfigService,
+): boolean {
   if (!origin) return true;
-  const config = new ConfigService();
+  const config = configService ?? activeGatewayConfigService;
+  if (!config) return false;
   const allowed = getAllowedOrigins(config);
   return allowed.includes(origin);
 }
@@ -86,6 +93,7 @@ export class SupportChatGateway
     @Optional()
     private readonly sessionInvalidator?: RealtimeSessionInvalidatorService,
   ) {
+    activeGatewayConfigService = this.configService;
     this.accessSecret = requireAuthSecret(
       this.configService.get<string>('JWT_ACCESS_SECRET'),
       'JWT_ACCESS_SECRET',
@@ -100,6 +108,11 @@ export class SupportChatGateway
 
   async handleConnection(client: Socket) {
     try {
+      const origin = client.handshake?.headers?.origin;
+      if (!isSocketOriginAllowed(origin, this.configService)) {
+        this.emitSocketErrorAndDisconnect(client, 'ORIGIN_NOT_ALLOWED', 'Origin không được phép.');
+        return;
+      }
       const authHeader = client.handshake.headers.authorization;
       const authToken = client.handshake.auth?.token;
       const token =
@@ -147,6 +160,11 @@ export class SupportChatGateway
                 select: {
                   nhanVienId: true,
                   nhaXeId: true,
+                  nhaXe: {
+                    select: {
+                      trangThai: true,
+                    },
+                  },
                 },
               },
               taiKhoanVaiTros: {
@@ -172,6 +190,18 @@ export class SupportChatGateway
         session.taiKhoan.trangThai !== 'HOAT_DONG'
       ) {
         this.emitSocketErrorAndDisconnect(client, 'ACCESS_TOKEN_INVALID', 'Phiên đăng nhập không hợp lệ hoặc đã bị thu hồi.');
+        return;
+      }
+
+      if (
+        session.taiKhoan.nhanVien?.nhaXe &&
+        session.taiKhoan.nhanVien.nhaXe.trangThai !== 'HOAT_DONG'
+      ) {
+        this.emitSocketErrorAndDisconnect(
+          client,
+          'TENANT_INACTIVE',
+          'Nhà xe hiện không hoạt động.',
+        );
         return;
       }
 
@@ -233,6 +263,17 @@ export class SupportChatGateway
         nhaXeId,
         loaiTaiKhoan: session.taiKhoan.loaiTaiKhoan,
       };
+
+      try {
+        assertPrincipalScope(principal);
+      } catch {
+        this.emitSocketErrorAndDisconnect(
+          client,
+          'ROLE_SCOPE_CONFLICT',
+          'Tài khoản có phạm vi quản trị không hợp lệ.',
+        );
+        return;
+      }
 
       const socketData: SocketPrincipalData = {
         principal,
@@ -410,11 +451,17 @@ export class SupportChatGateway
         taiKhoan: {
           select: {
             taiKhoanId: true,
+            loaiTaiKhoan: true,
             trangThai: true,
             nhanVien: {
               select: {
                 nhanVienId: true,
                 nhaXeId: true,
+                nhaXe: {
+                  select: {
+                    trangThai: true,
+                  },
+                },
               },
             },
             taiKhoanVaiTros: {
@@ -445,6 +492,18 @@ export class SupportChatGateway
         'Phiên đăng nhập không hợp lệ hoặc đã bị thu hồi.',
       );
       throw new Error('Phiên đăng nhập đã bị thu hồi.');
+    }
+
+    if (
+      session.taiKhoan.nhanVien?.nhaXe &&
+      session.taiKhoan.nhanVien.nhaXe.trangThai !== 'HOAT_DONG'
+    ) {
+      this.emitSocketErrorAndDisconnect(
+        client,
+        'TENANT_INACTIVE',
+        'Nhà xe hiện không hoạt động.',
+      );
+      throw new Error('Nhà xe hiện không hoạt động.');
     }
 
     const roleAssignments = session.taiKhoan.taiKhoanVaiTros ?? [];
@@ -517,7 +576,19 @@ export class SupportChatGateway
       permissions,
       nhanVienId,
       nhaXeId,
+      loaiTaiKhoan: session.taiKhoan.loaiTaiKhoan,
     };
+
+    try {
+      assertPrincipalScope(freshPrincipal);
+    } catch {
+      this.emitSocketErrorAndDisconnect(
+        client,
+        'ROLE_SCOPE_CONFLICT',
+        'Tài khoản có phạm vi quản trị không hợp lệ.',
+      );
+      throw new Error('Phạm vi quản trị không hợp lệ.');
+    }
 
     // Cập nhật lại cache trong socket
     const data = client.data as SocketPrincipalData;

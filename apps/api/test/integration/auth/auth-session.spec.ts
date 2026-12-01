@@ -325,12 +325,13 @@ describe('Auth login, refresh and logout HTTP contract', () => {
 
   it('returns trusted session identity and tenant scope from the account record', async () => {
     const operatorAccount = account({
+      loaiTaiKhoan: 'QUAN_TRI',
       email: 'futa-admin@example.com',
       khachHang: null,
       nhanVien: {
         nhanVienId: 8,
         nhaXeId: 21,
-        nhaXe: { maNhaXe: 'FUTA', tenNhaXe: 'FUTA' },
+        nhaXe: { maNhaXe: 'FUTA', tenNhaXe: 'FUTA', trangThai: 'HOAT_DONG' },
       },
       taiKhoanVaiTros: [
         {
@@ -432,6 +433,23 @@ describe('Auth login, refresh and logout HTTP contract', () => {
       expect(taiKhoan.findUnique).toHaveBeenCalledTimes(callsBefore);
     },
   );
+
+  it.each([
+    { accountType: 'QUAN_TRI', tenantStatus: 'TAM_NGUNG', error: 'TENANT_INACTIVE' },
+    { accountType: 'KHACH_HANG', tenantStatus: 'HOAT_DONG', error: 'ROLE_SCOPE_CONFLICT' },
+  ])('rejects an invalid trusted tenant session: $error', async ({ accountType, tenantStatus, error }) => {
+    directSessions.findUnique.mockResolvedValueOnce(session({ taiKhoan: account({
+      loaiTaiKhoan: accountType, khachHang: null,
+      nhanVien: { nhanVienId: 8, nhaXeId: 21, nhaXe: { trangThai: tenantStatus } },
+      taiKhoanVaiTros: [{ vaiTro: { vaiTroId: 2, tenVaiTro: 'NHA_XE_ADMIN' } }],
+    }) }));
+    const pending = error === 'TENANT_INACTIVE'
+      ? request(app.getHttpServer()).get('/api/v1/auth/session')
+      : request(app.getHttpServer()).post('/api/v1/auth/change-password').send({});
+    const response = await pending.set('Authorization', 'Bearer signed-access-token').expect(403);
+    expect(response.body.error).toBe(error);
+    expect(taiKhoan.findUnique).not.toHaveBeenCalled();
+  });
 
   it('returns ACCOUNT_SUSPENDED for a locked account', async () => {
     taiKhoan.findUnique.mockResolvedValueOnce(

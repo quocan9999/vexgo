@@ -17,7 +17,7 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
-import { ThrottlerGuard } from '@nestjs/throttler';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { ConfigService } from '@nestjs/config';
 import type { Request, Response } from 'express';
 import { AuthService } from './auth.service.js';
@@ -117,6 +117,8 @@ export class AuthController {
 
   @Post('register/request-otp')
   @Public()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Yêu cầu gửi mã OTP để đăng ký tài khoản',
     description:
@@ -137,6 +139,8 @@ export class AuthController {
 
   @Post('register/verify-otp')
   @Public()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Xác thực mã OTP đăng ký',
     description:
@@ -161,6 +165,8 @@ export class AuthController {
 
   @Post('register')
   @Public()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Đăng ký tài khoản khách hàng mới',
     description:
@@ -181,6 +187,8 @@ export class AuthController {
 
   @Post('forgot-password/request-otp')
   @Public()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Yêu cầu mã OTP đặt lại mật khẩu',
     description:
@@ -206,6 +214,8 @@ export class AuthController {
 
   @Post('forgot-password/verify-otp')
   @Public()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @ApiOperation({
     summary: 'Xác thực mã OTP đặt lại mật khẩu',
     description:
@@ -230,6 +240,8 @@ export class AuthController {
 
   @Post('forgot-password/reset')
   @Public()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(200)
   @ApiOperation({
     summary: 'Đặt lại mật khẩu bằng bằng chứng OTP',
@@ -397,6 +409,8 @@ export class AuthController {
   }
 
   @Post('change-password')
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
   @HttpCode(200)
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({

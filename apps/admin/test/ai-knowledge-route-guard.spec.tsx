@@ -54,7 +54,7 @@ import {
   setAdminTestSession,
 } from './admin-auth-test-session';
 
-function setTenantSession(permissions: string[]) {
+function setTenantSession(permissions: string[], roles = ['NHA_XE_ADMIN', 'NHAN_VIEN_CSKH']) {
   setAdminTestSession({
     status: 'authenticated',
     session: {
@@ -62,7 +62,7 @@ function setTenantSession(permissions: string[]) {
       fullName: 'Nhân viên CSKH / Admin Nhà Xe',
       phoneNumber: '+84900000005',
       email: 'tenant@vexgo.test',
-      roles: ['NHA_XE_ADMIN', 'NHAN_VIEN_CSKH'],
+      roles,
       permissions,
       employee: {
         employeeId: 5,
@@ -140,8 +140,8 @@ describe('AI Knowledge route guard and access control', () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
-  it('redirects tenant session without chat permission to their landing page', async () => {
-    setTenantSession(['vehicle:read']);
+  it('redirects support-only staff even when chat permissions are present', async () => {
+    setTenantSession(['vehicle:read', 'chat:read', 'chat:manage'], ['NHAN_VIEN_CSKH']);
 
     render(
       <AdminSessionGuard>
@@ -151,5 +151,12 @@ describe('AI Knowledge route guard and access control', () => {
 
     expect(screen.queryByText('Nội dung Tri thức AI')).toBeNull();
     await waitFor(() => expect(replace).toHaveBeenCalledWith('/vehicles'));
+  });
+
+  it('allows a tenant administrator independently of support chat permissions', () => {
+    setTenantSession([], ['NHA_XE_ADMIN']);
+    render(<AdminSessionGuard><p>Nội dung Tri thức AI</p></AdminSessionGuard>);
+    expect(screen.getByText('Nội dung Tri thức AI')).toBeTruthy();
+    expect(replace).not.toHaveBeenCalled();
   });
 });

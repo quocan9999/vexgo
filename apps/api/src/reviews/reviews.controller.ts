@@ -18,6 +18,9 @@ import {
 } from '@nestjs/swagger';
 import { CurrentPrincipal } from '../auth/decorators/current-principal.decorator.js';
 import { Public } from '../auth/decorators/public.decorator.js';
+import { RequirePermissions } from '../auth/decorators/require-permissions.decorator.js';
+import { RequireRoles } from '../auth/decorators/require-roles.decorator.js';
+import { TENANT_PRINCIPAL_ROLES } from '../auth/principal-scope.js';
 import type { AuthPrincipal } from '../auth/tokens/auth-principal.js';
 import { ApiErrorResponseDto } from '../common/swagger/api-response-envelope.dto.js';
 import {
@@ -37,6 +40,8 @@ export class ReviewsController {
   // ================= ADMIN REVIEW ENDPOINTS =================
 
   @Get('admin')
+  @RequireRoles('SUPER_ADMIN', ...TENANT_PRINCIPAL_ROLES)
+  @RequirePermissions('review:read')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({
     summary: 'Danh sách đánh giá dành cho Admin/Nhà xe (phân trang & bộ lọc)',
@@ -51,6 +56,8 @@ export class ReviewsController {
   }
 
   @Get('admin/stats')
+  @RequireRoles('SUPER_ADMIN', ...TENANT_PRINCIPAL_ROLES)
+  @RequirePermissions('review:read')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({
     summary: 'Thống kê tổng quan CSAT và đánh giá cho Admin',
@@ -66,6 +73,8 @@ export class ReviewsController {
   }
 
   @Patch('admin/:id/status')
+  @RequireRoles('SUPER_ADMIN', ...TENANT_PRINCIPAL_ROLES)
+  @RequirePermissions('review:moderate')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({
     summary: 'Kiểm duyệt trạng thái đánh giá (Ẩn / Hiện)',
@@ -87,6 +96,8 @@ export class ReviewsController {
   }
 
   @Patch('admin/:id/reply')
+  @RequireRoles('SUPER_ADMIN', ...TENANT_PRINCIPAL_ROLES)
+  @RequirePermissions('review:moderate')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({
     summary: 'Nhà xe phản hồi đánh giá của khách hàng',
