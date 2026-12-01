@@ -309,7 +309,7 @@ export function AiKnowledgeDetailWorkspace({
 
               <h1
                 id="ai-knowledge-detail-title"
-                className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900"
+                className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 [overflow-wrap:anywhere]"
               >
                 {currentDoc.title}
               </h1>

@@ -291,9 +291,14 @@ function AiKnowledgeEditorForm({
   const hierarchyInputRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const defaultHierarchyPath = isTenantScope
-    ? '[Quy chế Nhà xe] > [Chương I: Quy định chung]'
-    : '[Quy chế VexGo] > [Chương I: Quy định chung]';
+  const defaultHierarchyPath =
+    locale === 'en'
+      ? isTenantScope
+        ? '[Operator Policy] > [Chapter I: General Regulations]'
+        : '[VexGo Policy] > [Chapter I: General Regulations]'
+      : isTenantScope
+        ? '[Quy chế Nhà xe] > [Chương I: Quy định chung]'
+        : '[Quy chế VexGo] > [Chương I: Quy định chung]';
 
   const [title, setTitle] = useState(initialDocument?.title ?? '');
   const [documentCode, setDocumentCode] = useState(

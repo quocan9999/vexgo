@@ -81,20 +81,20 @@ export function AiKnowledgeTable({
                 className="transition-colors hover:bg-muted/30"
               >
                 {/* 1. Mã & Tiêu đề */}
-                <TableCell className="align-top py-3.5">
+                <TableCell className="align-top py-3.5 max-w-[340px]">
                   <Link
                     href={`/ai-knowledge/${doc.id}`}
                     className="group flex flex-col gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-md"
                   >
                     <div className="flex items-center gap-1.5 font-mono text-xs font-semibold text-primary">
                       <FileText className="size-3.5 text-primary/70 shrink-0" />
-                      <span>{doc.documentCode}</span>
+                      <span className="[overflow-wrap:anywhere]">{doc.documentCode}</span>
                     </div>
-                    <span className="font-semibold text-foreground text-sm leading-snug group-hover:text-primary transition-colors">
+                    <span className="font-semibold text-foreground text-sm leading-snug group-hover:text-primary transition-colors [overflow-wrap:anywhere]">
                       {doc.title}
                     </span>
                     <span
-                      className="text-xs text-muted-foreground line-clamp-1"
+                      className="text-xs text-muted-foreground line-clamp-1 [overflow-wrap:anywhere]"
                       title={doc.hierarchyPath}
                     >
                       {doc.hierarchyPath}
