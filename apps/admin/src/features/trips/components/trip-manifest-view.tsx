@@ -234,7 +234,7 @@ export function TripManifestView({ tripId }: TripManifestViewProps) {
               </ResourceStatusBadge>
             </div>
             <p className="text-sm font-semibold mt-1">
-              {trip.tuyenXe.diemDi} → {trip.tuyenXe.diemDen} ({trip.tuyenXe.maTuyenXe})
+              {trip.tuyenXe.diemDi} → {trip.tuyenXe.diemDen}
             </p>
           </div>
 

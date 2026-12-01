@@ -239,7 +239,6 @@ export function LuggagePackagesManagement({ canUpdate = true }: LuggagePackagesM
                     {t('luggageOptionRoute', {
                       origin: route.origin,
                       destination: route.destination,
-                      code: route.code,
                     })}
                   </option>
                 ))}

@@ -1,12 +1,16 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
 import { ResourceModalForm } from '@/components/admin/resource-modal-form';
 import { ResourceModalDialog } from '@/components/admin/resource-ui';
 import { Field, FieldLabel, FieldError, FieldDescription } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import {
+  SearchableCombobox,
+  type SearchableOption,
+} from '@/components/ui/searchable-combobox';
 import {
   Select,
   SelectContent,
@@ -67,18 +71,56 @@ export function StationFormDialog({
   }, [tStations]);
 
   useEffect(() => {
-    getStations({ pageSize: 100 })
-      .then((res) => {
-        const validTargets = res.data.filter(
-          (s) =>
-            s.trangThai === 'HOAT_DONG' &&
-            (s.loaiDiem === 'BEN_XE' || s.loaiDiem === 'VAN_PHONG') &&
-            (!station || s.diemDonTraId !== station.diemDonTraId),
-        );
-        setTargetStationOptions(validTargets);
-      })
-      .catch(() => {});
+    let active = true;
+    (async () => {
+      const firstPage = await getStations({ page: 1, pageSize: 100 });
+      const totalPages = Math.max(1, firstPage.meta?.totalPages ?? 1);
+      const restPages =
+        totalPages > 1
+          ? await Promise.all(
+              Array.from({ length: totalPages - 1 }, (_, i) =>
+                getStations({ page: i + 2, pageSize: 100 }),
+              ),
+            )
+          : [];
+      const allStations = [firstPage, ...restPages].flatMap((res) => res.data);
+      const validTargets = allStations.filter(
+        (s) =>
+          s.trangThai === 'HOAT_DONG' &&
+          (s.loaiDiem === 'BEN_XE' || s.loaiDiem === 'VAN_PHONG') &&
+          (!station || s.diemDonTraId !== station.diemDonTraId),
+      );
+      if (active) setTargetStationOptions(validTargets);
+    })().catch(() => {});
+    return () => {
+      active = false;
+    };
   }, [station]);
+
+  const targetStationSearchOptions = useMemo<SearchableOption[]>(() => {
+    const items = targetStationOptions.map((st) => ({
+      id: String(st.diemDonTraId),
+      value: String(st.diemDonTraId),
+      label: st.tenDiem,
+      description: st.diaChi,
+      badge: st.loaiDiem === 'BEN_XE' ? tStations('typeTerminal') : tStations('typeOffice'),
+      group: 'station',
+    }));
+    if (
+      station?.benTrungChuyen &&
+      !items.some((opt) => opt.value === String(station.benTrungChuyen?.diemDonTraId))
+    ) {
+      items.unshift({
+        id: String(station.benTrungChuyen.diemDonTraId),
+        value: String(station.benTrungChuyen.diemDonTraId),
+        label: station.benTrungChuyen.tenDiem,
+        description: '',
+        badge: tStations('typeTerminal'),
+        group: 'station',
+      });
+    }
+    return items;
+  }, [targetStationOptions, station, tStations]);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -210,29 +252,16 @@ export function StationFormDialog({
               <FieldLabel htmlFor="station-target">
                 {tStations('transitDestinationLabel')} <span aria-hidden>*</span>
               </FieldLabel>
-              <Select
+              <SearchableCombobox
+                id="station-target"
                 value={benTrungChuyenId ? String(benTrungChuyenId) : ''}
-                onValueChange={(val) => setBenTrungChuyenId(Number(val))}
+                options={targetStationSearchOptions}
+                onChange={(val) => setBenTrungChuyenId(val ? Number(val) : undefined)}
                 disabled={loading}
-              >
-                <SelectTrigger id="station-target" className="text-[13px]">
-                  <SelectValue placeholder={tStations('selectTransitTarget')}>
-                    {(() => {
-                      const matched = targetStationOptions.find(
-                        (t) => t.diemDonTraId === benTrungChuyenId,
-                      );
-                      return matched ? `${matched.tenDiem} (${matched.maDiem})` : tStations('selectTransitTarget');
-                    })()}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent className="max-h-60">
-                  {targetStationOptions.map((st) => (
-                    <SelectItem key={st.diemDonTraId} value={String(st.diemDonTraId)}>
-                      {st.tenDiem} ({st.maDiem}) - {st.loaiDiem === 'BEN_XE' ? tStations('typeTerminal') : tStations('typeOffice')}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                allowCustom={false}
+                placeholder={tStations('selectTransitTarget')}
+                aria-invalid={Boolean(errors.benTrungChuyenId)}
+              />
               <FieldDescription className="text-xs">
                 {tStations('transitTargetDesc')}
               </FieldDescription>

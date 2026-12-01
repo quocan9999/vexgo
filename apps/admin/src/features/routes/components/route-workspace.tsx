@@ -161,7 +161,7 @@ export function RouteWorkspace({
       activeSection="routes"
       breadcrumbs={[
         { label: tRoutes('routesTitle'), href: '/routes' },
-        { label: route ? `${route.code} (${route.origin} - ${route.destination})` : tRoutes('routeDetails') },
+        { label: route ? `${route.origin} → ${route.destination}` : tRoutes('routeDetails') },
       ]}
     >
       <div className="admin-page-content space-y-6">
@@ -287,9 +287,7 @@ export function RouteWorkspace({
                       <dt>{tRoutes('colOperator')}</dt>
                       <dd className="flex items-center gap-1.5 font-medium">
                         <Building2 className="size-3.5 text-muted-foreground" />
-                        {route.busCompany.name} (
-                        <span className="admin-data-mono">{route.busCompany.code}</span>
-                        )
+                        {route.busCompany.name}
                       </dd>
                     </div>
                   </dl>
@@ -402,7 +400,7 @@ export function RouteWorkspace({
           <StopListEditor
             mode="route"
             targetId={routeId}
-            title={tRoutes('patternTitle', { code: route.code, origin: route.origin, destination: route.destination })}
+            title={tRoutes('patternTitle', { origin: route.origin, destination: route.destination })}
             onClose={() => setStopsEditorOpen(false)}
             onSaved={() => {
               getRouteStops(routeId).then(setRouteStops).catch(() => {});

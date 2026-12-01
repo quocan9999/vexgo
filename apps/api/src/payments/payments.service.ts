@@ -887,18 +887,50 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     }
 
     // SePay có thể nhận diện `code` không đầy đủ dù `content` chứa đúng mã đơn.
-    // Hỗ trợ cả mã đơn đơn lẻ, mã combo khứ hồi (comboCode) và tách các từ khóa từ nội dung.
+    // Hỗ trợ cả mã đơn đơn lẻ, mã combo khứ hồi (comboCode) và trường hợp ngân hàng bỏ dấu `-` khi quét VietQR.
     const references = new Set<string>();
+    const addCandidateToken = (rawToken: string) => {
+      const cleanToken = rawToken.trim();
+      if (!cleanToken) return;
+      if (cleanToken.length >= 4) {
+        references.add(cleanToken);
+      }
+      const legacy = /^([A-Z0-9]{1,8})GD([A-F\d]{30})$/.exec(cleanToken);
+      if (legacy) {
+        references.add(`${legacy[1]}-GD-${legacy[2]}`);
+      }
+      const rtStripped = /^RT([A-Z0-9]{4,48})$/i.exec(cleanToken);
+      if (rtStripped) {
+        references.add(`RT-${rtStripped[1]}`);
+        references.add(`RT-${rtStripped[1].toUpperCase()}`);
+      }
+    };
+
     for (const reference of [content, paymentCode]) {
       if (!reference) continue;
       references.add(reference);
-      const legacy = /^([A-Z0-9]{1,8})GD([A-F\d]{30})$/.exec(reference);
-      if (legacy) references.add(`${legacy[1]}-GD-${legacy[2]}`);
-    }
-    for (const token of content.split(/[\s,;+]+/)) {
-      const cleanToken = token.trim();
-      if (cleanToken.length >= 4) {
-        references.add(cleanToken);
+      addCandidateToken(reference);
+      for (const token of reference.split(/[\s,;+]+/)) {
+        addCandidateToken(token);
+      }
+      const subTokens = reference
+        .split(/[\s,;+./:()]+/)
+        .map(token => token.trim())
+        .filter(Boolean);
+      for (let index = 0; index < subTokens.length; index++) {
+        const token = subTokens[index];
+        addCandidateToken(token);
+        const nextToken = subTokens[index + 1];
+        if (
+          token.toUpperCase() === 'RT'
+          && nextToken
+          && /^[A-Z0-9]{4,48}$/i.test(nextToken)
+        ) {
+          references.add(`RT-${nextToken}`);
+          references.add(`RT-${nextToken.toUpperCase()}`);
+          references.add(`RT${nextToken}`);
+          references.add(`RT${nextToken.toUpperCase()}`);
+        }
       }
     }
 

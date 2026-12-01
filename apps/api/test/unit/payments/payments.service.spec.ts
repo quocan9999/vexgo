@@ -1033,7 +1033,12 @@ describe('PaymentsService', () => {
       ];
       prisma.donGiaoDich.findMany.mockResolvedValue(comboOrders);
       prisma.thanhToan.findMany.mockResolvedValue([]);
-      prisma.thanhToan.findFirst.mockResolvedValue({ ...samplePayment, phuongThuc: 'SEPAY' });
+      prisma.thanhToan.findFirst.mockImplementation(async ({ where }: { where: { donGiaoDichId: number } }) => ({
+        ...samplePayment,
+        thanhToanId: where.donGiaoDichId,
+        donGiaoDichId: where.donGiaoDichId,
+        phuongThuc: 'SEPAY',
+      }));
       const settle = vi.spyOn(service, 'confirmPaymentSuccess').mockResolvedValue({ success: true } as any);
       const body = Buffer.from(JSON.stringify({
         id: 77889, accountNumber: sepayAccountNumber, transactionDate: sepayTransactionDate, code: 'RT-COMBO-1234', content: 'RT-COMBO-1234 thanh toan', transferType: 'in', transferAmount: 760000,
@@ -1051,6 +1056,86 @@ describe('PaymentsService', () => {
         amount: 200000,
         providerTransactionId: '77889-2',
       }));
+    });
+
+    it('settles round-trip combo when banking app strips hyphen from RT- comboCode and appends trace suffix', async () => {
+      const secret = 'sepay-hmac-test-secret';
+      setSepayConfig(secret, sepayAccountNumber);
+      prisma.donGiaoDich.findUnique.mockResolvedValue(null);
+      const comboOrders = [
+        { donGiaoDichId: 205, comboCode: 'RT-MX59B2W0TLOZ', tongTien: '2000', trangThai: 'CHO_THANH_TOAN', phieuDatVe: { phieuDatVeId: 305 } },
+        { donGiaoDichId: 206, comboCode: 'RT-MX59B2W0TLOZ', tongTien: '2000', trangThai: 'CHO_THANH_TOAN', phieuDatVe: { phieuDatVeId: 306 } },
+      ];
+      prisma.donGiaoDich.findMany.mockImplementation(async ({ where }: { where: { comboCode?: { in: string[] } } }) => {
+        const candidates = where.comboCode?.in ?? [];
+        return comboOrders.filter(order => candidates.includes(order.comboCode));
+      });
+      prisma.thanhToan.findMany.mockResolvedValue([]);
+      prisma.thanhToan.findFirst.mockImplementation(async ({ where }: { where: { donGiaoDichId: number } }) => ({
+        ...samplePayment,
+        thanhToanId: where.donGiaoDichId,
+        donGiaoDichId: where.donGiaoDichId,
+        phuongThuc: 'SEPAY',
+      }));
+      const settle = vi.spyOn(service, 'confirmPaymentSuccess').mockResolvedValue({ success: true } as any);
+      const body = Buffer.from(JSON.stringify({
+        id: 77899,
+        accountNumber: sepayAccountNumber,
+        transactionDate: sepayTransactionDate,
+        code: null,
+        content: 'RTMX59B2W0TLOZ I24PE51Z/746804',
+        transferType: 'in',
+        transferAmount: 4000,
+      }));
+      const res = await service.handleSepayWebhook({ rawBody: body, timestamp, signature: makeSepaySignature(body, timestamp, secret) });
+      expect(res).toEqual({ success: true, message: 'Thanh toán combo khứ hồi SePay thành công.' });
+      expect(settle).toHaveBeenCalledTimes(2);
+      expect(settle).toHaveBeenNthCalledWith(1, expect.objectContaining({
+        paymentId: 205,
+        provider: 'SEPAY',
+        amount: 2000,
+        providerTransactionId: '77899-1',
+      }));
+      expect(settle).toHaveBeenNthCalledWith(2, expect.objectContaining({
+        paymentId: 206,
+        provider: 'SEPAY',
+        amount: 2000,
+        providerTransactionId: '77899-2',
+      }));
+    });
+
+    it('settles round-trip combo when bank replaces RT- hyphen with space', async () => {
+      const secret = 'sepay-hmac-test-secret';
+      setSepayConfig(secret, sepayAccountNumber);
+      prisma.donGiaoDich.findUnique.mockResolvedValue(null);
+      const comboOrders = [
+        { donGiaoDichId: 207, comboCode: 'RT-MX59B2W0TLOZ', tongTien: '2000', trangThai: 'CHO_THANH_TOAN', phieuDatVe: { phieuDatVeId: 307 } },
+        { donGiaoDichId: 208, comboCode: 'RT-MX59B2W0TLOZ', tongTien: '2000', trangThai: 'CHO_THANH_TOAN', phieuDatVe: { phieuDatVeId: 308 } },
+      ];
+      prisma.donGiaoDich.findMany.mockImplementation(async ({ where }: { where: { comboCode?: { in: string[] } } }) => {
+        const candidates = where.comboCode?.in ?? [];
+        return comboOrders.filter(order => candidates.includes(order.comboCode));
+      });
+      prisma.thanhToan.findMany.mockResolvedValue([]);
+      prisma.thanhToan.findFirst.mockImplementation(async ({ where }: { where: { donGiaoDichId: number } }) => ({
+        ...samplePayment,
+        thanhToanId: where.donGiaoDichId,
+        donGiaoDichId: where.donGiaoDichId,
+        phuongThuc: 'SEPAY',
+      }));
+      const settle = vi.spyOn(service, 'confirmPaymentSuccess').mockResolvedValue({ success: true } as any);
+      const body = Buffer.from(JSON.stringify({
+        id: 77900,
+        accountNumber: sepayAccountNumber,
+        transactionDate: sepayTransactionDate,
+        code: null,
+        content: 'RT MX59B2W0TLOZ I24PE51Z/746804',
+        transferType: 'in',
+        transferAmount: 4000,
+      }));
+      const res = await service.handleSepayWebhook({ rawBody: body, timestamp, signature: makeSepaySignature(body, timestamp, secret) });
+      expect(res).toEqual({ success: true, message: 'Thanh toán combo khứ hồi SePay thành công.' });
+      expect(settle).toHaveBeenCalledTimes(2);
     });
 
     it.each([false, true])('retries a stable combo after settlement state changes, interrupted=%s', async (interrupted) => {
@@ -1244,7 +1329,12 @@ describe('PaymentsService', () => {
       );
       prisma.donGiaoDich.findMany.mockResolvedValue(zeroFirst ? [leg2Zero, leg1] : [leg1, leg2Zero]);
       prisma.thanhToan.findMany.mockResolvedValue([]);
-      prisma.thanhToan.findFirst.mockResolvedValue({ ...samplePayment, phuongThuc: 'SEPAY' });
+      prisma.thanhToan.findFirst.mockImplementation(async ({ where }: { where: { donGiaoDichId: number } }) => ({
+        ...samplePayment,
+        thanhToanId: where.donGiaoDichId,
+        donGiaoDichId: where.donGiaoDichId,
+        phuongThuc: 'SEPAY',
+      }));
       const settle = vi.spyOn(service, 'confirmPaymentSuccess').mockResolvedValue({ success: true } as any);
 
       const body = Buffer.from(

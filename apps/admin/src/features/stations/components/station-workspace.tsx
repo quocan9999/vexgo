@@ -246,9 +246,7 @@ export function StationWorkspace({ stationId }: StationWorkspaceProps) {
                       <div>
                         <dt>{tStations('transitDestinationLabel')}</dt>
                         <dd className="font-medium text-foreground">
-                          {station.benTrungChuyen.tenDiem} (
-                          <span className="admin-data-mono">{station.benTrungChuyen.maDiem}</span>
-                          )
+                          {station.benTrungChuyen.tenDiem}
                         </dd>
                       </div>
                     )}
@@ -302,7 +300,7 @@ export function StationWorkspace({ stationId }: StationWorkspaceProps) {
                     <div>
                       <dt>{tStations('managingCompanyLabel')}</dt>
                       <dd className="font-medium text-foreground">
-                        {station.nhaXe ? `${station.nhaXe.tenNhaXe} (${station.nhaXe.maNhaXe})` : tStations('allSystem')}
+                        {station.nhaXe ? station.nhaXe.tenNhaXe : tStations('allSystem')}
                       </dd>
                     </div>
                   </dl>

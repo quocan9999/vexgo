@@ -86,12 +86,10 @@ export function PlatformTenantRbacManagement({
   const tRbac = useTranslations('rbac');
   const tCommon = useTranslations('common');
   const nhaXeId = parseTenantId(nhaXeIdParam);
-  const [tenantName, setTenantName] = useState(
-    nhaXeId ? tCommon('busCompany') : tRbac('invalidCompanyId'),
-  );
-  const [tenantCode, setTenantCode] = useState(
-    nhaXeId === null ? '' : String(nhaXeId),
-  );
+  const [resolvedTenantName, setResolvedTenantName] = useState<string | null>(null);
+  const tenantName =
+    resolvedTenantName ??
+    (nhaXeId !== null ? `${tCommon('busCompany')} #${nhaXeId}` : tRbac('invalidCompanyId'));
   const [config, setConfig] = useState<TenantRbacConfig | null>(null);
   const [drafts, setDrafts] = useState<RoleDrafts>({});
   const [selectedRoleName, setSelectedRoleName] =
@@ -142,8 +140,7 @@ export function PlatformTenantRbacManagement({
     void getBusCompanyById(nhaXeId, controller.signal)
       .then((company) => {
         if (!controller.signal.aborted) {
-          setTenantName(company.name);
-          setTenantCode(company.code);
+          setResolvedTenantName(company.name);
         }
       })
       .catch(() => undefined);
@@ -318,7 +315,7 @@ export function PlatformTenantRbacManagement({
 
         <ResourceNotice kind="info">
           {tRbac('operatorConfigScopeNotice', {
-            company: `${tenantName}${tenantCode ? ` (${tenantCode})` : ''}`,
+            company: tenantName,
           })}
         </ResourceNotice>
 
@@ -488,11 +485,11 @@ export function PlatformTenantRbacManagement({
               confirmation === 'save'
                 ? tRbac('confirmReplaceTenantDesc', {
                     role: selectedRole.roleName,
-                    company: `${tenantName}${tenantCode ? ` (${tenantCode})` : ''}`,
+                    company: tenantName,
                   })
                 : tRbac('confirmResetDefaultDesc', {
                     role: selectedRole.roleName,
-                    company: `${tenantName}${tenantCode ? ` (${tenantCode})` : ''}`,
+                    company: tenantName,
                   })
             }
             busy={saving}
