@@ -110,7 +110,7 @@ describe('CreateBookingDto', () => {
     await expect(validate(dto)).resolves.toEqual([]);
   });
 
-  it.each(['COMBO-1234', 'RT-20261105-ABCD1234'])(
+  it.each(['COMBO-1234', 'RT-20261105-ABCD1234', 'RTMX59B2W0TLOZ', 'COMBO1234'])(
     'accepts structured comboCode %s',
     async (comboCode) => {
       const dto = plainToInstance(CreateBookingDto, {
@@ -121,7 +121,7 @@ describe('CreateBookingDto', () => {
     },
   );
 
-  it.each(['CHUYEN', 'KHOAN', 'IBFT', 'THANHTOAN', 'AB'])(
+  it.each(['CHUYEN', 'KHOAN', 'IBFT', 'THANHTOAN', 'AB', 'RT123'])(
     'rejects arbitrary/unstructured comboCode %s',
     async (comboCode) => {
       const dto = plainToInstance(CreateBookingDto, {

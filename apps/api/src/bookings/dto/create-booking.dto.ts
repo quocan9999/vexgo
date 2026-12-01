@@ -247,7 +247,7 @@ export class CreateBookingDto {
   })
   @IsOptional()
   @IsString({ message: 'comboCode phải là chuỗi ký tự.' })
-  @Matches(/^(?:COMBO|RT)-[A-Z0-9_-]{4,44}$/i, {
+  @Matches(/^(?:COMBO|RT)-?[A-Z0-9_-]{4,44}$/i, {
     message: 'comboCode không đúng định dạng.',
   })
   comboCode?: string;
