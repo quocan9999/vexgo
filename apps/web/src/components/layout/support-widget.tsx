@@ -22,8 +22,10 @@ import {
 } from 'lucide-react';
 import { CustomerSupportChat } from '@/features/support-chat/components/customer-support-chat';
 import { aiChatbotService } from '@/features/ai-chatbot/services/ai-chatbot.service';
+import { useOptionalAuthSession } from '@/features/auth/auth-session';
 import type {
   AiChatMessageItem,
+  ChatbotMessageResponse,
   AiSuggestionItem,
 } from '@/features/ai-chatbot/types/ai-chatbot.types';
 
@@ -201,8 +203,14 @@ function generateUuidV4(): string {
   });
 }
 
-const AI_CHAT_STORAGE_KEY = 'vexgo_ai_chat_data';
+const AI_CHAT_STORAGE_KEY_PREFIX = 'vexgo_ai_chat_data';
 const AI_CHAT_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 ngày tính theo Rolling TTL
+const API_BASE_URL =
+  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
+
+function getAiChatStorageKey(accountKey: string): string {
+  return `${AI_CHAT_STORAGE_KEY_PREFIX}_${accountKey}`;
+}
 
 interface StoredAiChatData {
   sessionToken: string;
@@ -210,14 +218,11 @@ interface StoredAiChatData {
   messages: AiChatMessageItem[];
 }
 
-const DEFAULT_WELCOME_MESSAGE: AiChatMessageItem = {
-  id: 'welcome',
-  text: 'Xin chào! Tôi là Trợ lý ảo VexGo AI. Tôi có thể hỗ trợ bạn tìm kiếm chuyến xe, tra cứu vé xe điện tử, thông tin bưu kiện và giải đáp các chính sách của VexGo.',
-  sender: 'bot',
-  time: 'Vừa xong',
-};
-
-const persistChatData = (token: string, msgs: AiChatMessageItem[]) => {
+const persistChatData = (
+  storageKey: string,
+  token: string,
+  msgs: AiChatMessageItem[],
+) => {
   try {
     if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
       const data: StoredAiChatData = {
@@ -225,12 +230,48 @@ const persistChatData = (token: string, msgs: AiChatMessageItem[]) => {
         lastActiveAt: Date.now(),
         messages: msgs,
       };
-      window.localStorage.setItem(AI_CHAT_STORAGE_KEY, JSON.stringify(data));
+      window.localStorage.setItem(storageKey, JSON.stringify(data));
     }
   } catch {
     // Ignore storage quota or environment errors
   }
 };
+
+async function recoverAiRequest(
+  requestId: string,
+  recoveryKey: string,
+  accessToken?: string | null,
+): Promise<ChatbotMessageResponse | null> {
+  const maxAttempts = 5;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      const res = await fetch(
+        `${API_BASE_URL}/ai-chatbot/requests/${encodeURIComponent(requestId)}`,
+        {
+          headers: {
+            'x-recovery-key': recoveryKey,
+            ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+          },
+        },
+      );
+      if (!res.ok) return null;
+      const json = await res.json();
+      const payload = json?.data || json;
+      if (payload?.status === 'COMPLETED' && payload?.result) {
+        return payload.result as ChatbotMessageResponse;
+      }
+      if (payload?.status !== 'PROCESSING') {
+        return null;
+      }
+    } catch {
+      return null;
+    }
+    if (attempt < maxAttempts - 1) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+    }
+  }
+  return null;
+}
 
 
 const WIDGET_FALLBACK: Record<string, string> = {
@@ -258,6 +299,22 @@ const WIDGET_FALLBACK: Record<string, string> = {
   operatorSupportSubtitle: 'Hỗ trợ trực tiếp từ đối tác',
   floatingAiButtonAria: 'Mở trợ lý ảo AI',
   floatingAiButtonTitle: 'Trợ lý ảo VexGo 24/7',
+  aiWelcomeMessage:
+    'Xin chào! Tôi là Trợ lý ảo VexGo AI. Tôi có thể hỗ trợ bạn tìm kiếm chuyến xe, tra cứu vé xe điện tử, thông tin bưu kiện và giải đáp các chính sách của VexGo.',
+  justNow: 'Vừa xong',
+  aiConnectionError:
+    'Xin lỗi, hiện tại kết nối đến hệ thống AI đang gặp gián đoạn. Bạn có thể thử lại hoặc bấm nút dưới đây để kết nối trực tiếp với nhân viên hỗ trợ nhé!',
+  aiSmartSubtitle: 'Tra cứu chuyến đi & chính sách thông minh',
+  outboundLeg: 'Chiều đi:',
+  outboundRoute: 'Lộ trình đi',
+  noOutboundTripsFound: 'Chưa tìm thấy chuyến đi phù hợp.',
+  returnLeg: 'Chiều về:',
+  returnRoute: 'Lộ trình về',
+  noReturnTripsFound: 'Chưa tìm thấy chuyến về phù hợp.',
+  bookRoundTripNow: 'Đặt vé khứ hồi ngay',
+  suggestedTripsLabel: 'Chuyến xe gợi ý:',
+  bookNow: 'Đặt vé ngay',
+  needHumanSupport: 'Cần nhân viên CSKH hỗ trợ trực tiếp?',
 };
 
 function useSafeWidgetTranslations() {
@@ -303,25 +360,54 @@ function getFormattedTimeString(): string {
 
 export const SupportWidget: React.FC = () => {
   const t = useSafeWidgetTranslations();
+  const authSession = useOptionalAuthSession();
+  const accountKey =
+    authSession?.user?.accountId != null
+      ? String(authSession.user.accountId)
+      : 'guest';
+  const storageKey = getAiChatStorageKey(accountKey);
+
+  const createWelcomeMessage = (): AiChatMessageItem => ({
+    id: 'welcome',
+    text: t('aiWelcomeMessage'),
+    sender: 'bot',
+    time: t('justNow'),
+  });
+
   // Quản lý trạng thái mở/đóng độc lập cho 2 nút nổi (F-02)
   const [isBotOpen, setIsBotOpen] = useState(false);
   const [isStaffOpen, setIsStaffOpen] = useState(false);
   const [pendingHandoffToken, setPendingHandoffToken] = useState<string | null>(null);
 
   const [sessionToken, setSessionToken] = useState<string>('');
-  const [messages, setMessages] = useState<AiChatMessageItem[]>([DEFAULT_WELCOME_MESSAGE]);
+  const [messages, setMessages] = useState<AiChatMessageItem[]>(() => [
+    createWelcomeMessage(),
+  ]);
   const [inputValue, setInputValue] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [suggestions, setSuggestions] = useState<AiSuggestionItem[]>([]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const prevAccountKeyRef = useRef<string | null>(null);
 
-  // Khởi tạo và khôi phục session/tin nhắn từ localStorage (Rolling TTL 7 ngày)
+  // Khởi tạo và khôi phục session/tin nhắn từ localStorage theo tài khoản (Rolling TTL 7 ngày)
   useEffect(() => {
+    const isAccountSwitch =
+      prevAccountKeyRef.current !== null &&
+      prevAccountKeyRef.current !== accountKey;
+    prevAccountKeyRef.current = accountKey;
+
     queueMicrotask(() => {
+      if (isAccountSwitch) {
+        setPendingHandoffToken(null);
+        setInputValue('');
+        setIsLoading(false);
+      }
+
       try {
         if (typeof window !== 'undefined' && typeof window.localStorage !== 'undefined') {
-          const raw = window.localStorage.getItem(AI_CHAT_STORAGE_KEY);
+          window.localStorage.removeItem(AI_CHAT_STORAGE_KEY_PREFIX);
+          const raw = window.localStorage.getItem(storageKey);
           if (raw) {
             const parsed: StoredAiChatData = JSON.parse(raw);
             const isUuidValid =
@@ -356,9 +442,10 @@ export const SupportWidget: React.FC = () => {
 
       // Nếu không có dữ liệu hoặc đã hết hạn quá 7 ngày, tạo phiên mới
       const newSession = generateUuidV4();
+      const welcomeMsgs = [createWelcomeMessage()];
       setSessionToken(newSession);
-      setMessages([DEFAULT_WELCOME_MESSAGE]);
-      persistChatData(newSession, [DEFAULT_WELCOME_MESSAGE]);
+      setMessages(welcomeMsgs);
+      persistChatData(storageKey, newSession, welcomeMsgs);
       try {
         if (typeof window !== 'undefined' && typeof window.sessionStorage !== 'undefined') {
           window.sessionStorage.removeItem('vexgo_ai_session_token');
@@ -367,7 +454,7 @@ export const SupportWidget: React.FC = () => {
         // Ignore
       }
     });
-  }, []);
+  }, [accountKey, storageKey]);
 
   // Tải các gợi ý câu hỏi mặc định
   useEffect(() => {
@@ -408,9 +495,10 @@ export const SupportWidget: React.FC = () => {
 
   const handleResetChat = () => {
     const newSession = generateUuidV4();
+    const welcomeMsgs = [createWelcomeMessage()];
     setSessionToken(newSession);
-    setMessages([DEFAULT_WELCOME_MESSAGE]);
-    persistChatData(newSession, [DEFAULT_WELCOME_MESSAGE]);
+    setMessages(welcomeMsgs);
+    persistChatData(storageKey, newSession, welcomeMsgs);
     try {
       if (typeof window !== 'undefined' && typeof window.sessionStorage !== 'undefined') {
         window.sessionStorage.removeItem('vexgo_ai_session_token');
@@ -418,6 +506,35 @@ export const SupportWidget: React.FC = () => {
     } catch {
       // Ignore
     }
+  };
+
+  const applyBotResponse = (
+    res: ChatbotMessageResponse,
+    nextMessages: AiChatMessageItem[],
+  ) => {
+    let currentToken = sessionToken;
+    if (res.sessionToken && res.sessionToken !== sessionToken) {
+      currentToken = res.sessionToken;
+      setSessionToken(currentToken);
+    }
+
+    const botMessage: AiChatMessageItem = {
+      id: createMessageId(1),
+      text: res.reply,
+      sender: 'bot',
+      time: getFormattedTimeString(),
+      citations: res.citations,
+      suggestedTrips: res.suggestedTrips,
+      suggestedReturnTrips: res.suggestedReturnTrips,
+      isRoundTrip: res.isRoundTrip,
+      roundTripBookingUrl: res.roundTripBookingUrl,
+      requiresHumanHandoff: res.requiresHumanHandoff,
+      handoffReason: res.handoffReason,
+    };
+
+    const finalMessages = [...nextMessages, botMessage];
+    setMessages(finalMessages);
+    persistChatData(storageKey, currentToken, finalMessages);
   };
 
   const handleSendMessage = async (textToSend?: string) => {
@@ -433,50 +550,45 @@ export const SupportWidget: React.FC = () => {
 
     const nextMessages = [...messages, userMessage];
     setMessages(nextMessages);
-    persistChatData(sessionToken, nextMessages);
+    persistChatData(storageKey, sessionToken, nextMessages);
     setInputValue('');
     setIsLoading(true);
+
+    const requestId = generateUuidV4();
+    const recoveryKey = `rcv_${generateUuidV4().replace(/-/g, '')}`;
 
     try {
       const res = await aiChatbotService.sendMessage({
         message: text,
         sessionToken,
+        requestId,
+        recoveryKey,
+      } as Parameters<typeof aiChatbotService.sendMessage>[0] & {
+        requestId: string;
+        recoveryKey: string;
       });
 
-      let currentToken = sessionToken;
-      if (res.sessionToken && res.sessionToken !== sessionToken) {
-        currentToken = res.sessionToken;
-        setSessionToken(currentToken);
-      }
-
-      const botMessage: AiChatMessageItem = {
-        id: createMessageId(1),
-        text: res.reply,
-        sender: 'bot',
-        time: getFormattedTimeString(),
-        citations: res.citations,
-        suggestedTrips: res.suggestedTrips,
-        suggestedReturnTrips: res.suggestedReturnTrips,
-        isRoundTrip: res.isRoundTrip,
-        roundTripBookingUrl: res.roundTripBookingUrl,
-        requiresHumanHandoff: res.requiresHumanHandoff,
-        handoffReason: res.handoffReason,
-      };
-
-      const finalMessages = [...nextMessages, botMessage];
-      setMessages(finalMessages);
-      persistChatData(currentToken, finalMessages);
+      applyBotResponse(res, nextMessages);
     } catch {
-      const errorMessage: AiChatMessageItem = {
-        id: createMessageId(1),
-        text: 'Xin lỗi, hiện tại kết nối đến hệ thống AI đang gặp gián đoạn. Bạn có thể thử lại hoặc bấm nút dưới đây để kết nối trực tiếp với nhân viên hỗ trợ nhé!',
-        sender: 'bot',
-        time: getFormattedTimeString(),
-        requiresHumanHandoff: true,
-      };
-      const errorMessages = [...nextMessages, errorMessage];
-      setMessages(errorMessages);
-      persistChatData(sessionToken, errorMessages);
+      const recovered = await recoverAiRequest(
+        requestId,
+        recoveryKey,
+        authSession?.accessToken,
+      );
+      if (recovered) {
+        applyBotResponse(recovered, nextMessages);
+      } else {
+        const errorMessage: AiChatMessageItem = {
+          id: createMessageId(1),
+          text: t('aiConnectionError'),
+          sender: 'bot',
+          time: getFormattedTimeString(),
+          requiresHumanHandoff: true,
+        };
+        const errorMessages = [...nextMessages, errorMessage];
+        setMessages(errorMessages);
+        persistChatData(storageKey, sessionToken, errorMessages);
+      }
     } finally {
       setIsLoading(false);
     }
@@ -596,7 +708,7 @@ export const SupportWidget: React.FC = () => {
                     RAG 24/7
                   </span>
                 </div>
-                <p className="text-[10px] text-white/80">Tra cứu chuyến đi & chính sách thông minh</p>
+                <p className="text-[10px] text-white/80">{t('aiSmartSubtitle')}</p>
               </div>
             </div>
             <div className="flex items-center gap-1">
@@ -679,10 +791,10 @@ export const SupportWidget: React.FC = () => {
                         <div className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 rounded-lg flex items-center gap-1.5">
                           <span>🛫</span>
                           <span>
-                            Chiều đi:{' '}
+                            {t('outboundLeg')}{' '}
                             {msg.suggestedTrips?.[0]
                               ? `${msg.suggestedTrips[0].origin} → ${msg.suggestedTrips[0].destination}`
-                              : 'Lộ trình đi'}
+                              : t('outboundRoute')}
                           </span>
                         </div>
                         {msg.suggestedTrips && msg.suggestedTrips.length > 0 ? (
@@ -696,7 +808,7 @@ export const SupportWidget: React.FC = () => {
                                   {trip.operator}
                                 </span>
                                 <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-semibold border border-emerald-200">
-                                  Còn {trip.availableSeats} ghế
+                                  {t('seatsLeft', { count: trip.availableSeats })}
                                 </span>
                               </div>
 
@@ -720,13 +832,13 @@ export const SupportWidget: React.FC = () => {
                                 <span className="font-bold text-rose-600 text-xs">
                                   {trip.price
                                     ? trip.price.toLocaleString('vi-VN') + ' đ'
-                                    : 'Liên hệ'}
+                                    : t('contactOperator')}
                                 </span>
                                 <Link
                                   href={`/trips/${trip.tripId}`}
                                   className="text-[11px] bg-slate-100 hover:bg-slate-200 text-slate-700 px-2 py-1 rounded-lg font-medium flex items-center gap-1 transition-colors"
                                 >
-                                  Chi tiết
+                                  {t('details')}
                                   <ArrowRight className="w-3 h-3" />
                                 </Link>
                               </div>
@@ -734,7 +846,7 @@ export const SupportWidget: React.FC = () => {
                           ))
                         ) : (
                           <div className="p-2.5 bg-slate-100 rounded-xl text-[11px] text-slate-500 text-center">
-                            Chưa tìm thấy chuyến đi phù hợp.
+                            {t('noOutboundTripsFound')}
                           </div>
                         )}
                       </div>
@@ -744,10 +856,10 @@ export const SupportWidget: React.FC = () => {
                         <div className="text-[11px] font-bold text-teal-800 bg-teal-50 border border-teal-200/80 px-2.5 py-1 rounded-lg flex items-center gap-1.5">
                           <span>🛬</span>
                           <span>
-                            Chiều về:{' '}
+                            {t('returnLeg')}{' '}
                             {msg.suggestedReturnTrips?.[0]
                               ? `${msg.suggestedReturnTrips[0].origin} → ${msg.suggestedReturnTrips[0].destination}`
-                              : 'Lộ trình về'}
+                              : t('returnRoute')}
                           </span>
                         </div>
                         {msg.suggestedReturnTrips && msg.suggestedReturnTrips.length > 0 ? (
@@ -761,7 +873,7 @@ export const SupportWidget: React.FC = () => {
                                   {trip.operator}
                                 </span>
                                 <span className="text-[10px] text-teal-700 bg-teal-50 px-2 py-0.5 rounded-full font-semibold border border-teal-200">
-                                  Còn {trip.availableSeats} ghế
+                                  {t('seatsLeft', { count: trip.availableSeats })}
                                 </span>
                               </div>
 
@@ -785,13 +897,13 @@ export const SupportWidget: React.FC = () => {
                                 <span className="font-bold text-rose-600 text-xs">
                                   {trip.price
                                     ? trip.price.toLocaleString('vi-VN') + ' đ'
-                                    : 'Liên hệ'}
+                                    : t('contactOperator')}
                                 </span>
                                 <Link
                                   href={`/trips/${trip.tripId}`}
                                   className="text-[11px] bg-slate-100 hover:bg-slate-200 text-slate-700 px-2 py-1 rounded-lg font-medium flex items-center gap-1 transition-colors"
                                 >
-                                  Chi tiết
+                                  {t('details')}
                                   <ArrowRight className="w-3 h-3" />
                                 </Link>
                               </div>
@@ -799,7 +911,7 @@ export const SupportWidget: React.FC = () => {
                           ))
                         ) : (
                           <div className="p-2.5 bg-slate-100 rounded-xl text-[11px] text-slate-500 text-center">
-                            Chưa tìm thấy chuyến về phù hợp.
+                            {t('noReturnTripsFound')}
                           </div>
                         )}
                       </div>
@@ -811,7 +923,7 @@ export const SupportWidget: React.FC = () => {
                           className="w-full mt-2 py-2.5 px-3 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white rounded-xl font-bold text-xs flex items-center justify-center gap-2 shadow-sm transition-all"
                         >
                           <ArrowRightLeft className="w-4 h-4" />
-                          <span>Đặt vé khứ hồi ngay</span>
+                          <span>{t('bookRoundTripNow')}</span>
                           <ArrowRight className="w-3.5 h-3.5" />
                         </Link>
                       )}
@@ -820,7 +932,7 @@ export const SupportWidget: React.FC = () => {
                     <div className="w-full space-y-2 mt-1">
                       <div className="text-[11px] font-semibold text-slate-600 flex items-center gap-1.5">
                         <Bus className="w-3.5 h-3.5 text-emerald-600" />
-                        Chuyến xe gợi ý:
+                        {t('suggestedTripsLabel')}
                       </div>
                       {msg.suggestedTrips.map((trip) => (
                         <div
@@ -832,7 +944,7 @@ export const SupportWidget: React.FC = () => {
                               {trip.operator}
                             </span>
                             <span className="text-[10px] text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full font-semibold border border-emerald-200">
-                              Còn {trip.availableSeats} ghế
+                              {t('seatsLeft', { count: trip.availableSeats })}
                             </span>
                           </div>
 
@@ -852,13 +964,13 @@ export const SupportWidget: React.FC = () => {
 
                           <div className="mt-2 pt-2 border-t border-slate-100 flex items-center justify-between">
                             <span className="font-bold text-rose-600 text-xs">
-                              {trip.price ? trip.price.toLocaleString('vi-VN') + ' đ' : 'Liên hệ'}
+                              {trip.price ? trip.price.toLocaleString('vi-VN') + ' đ' : t('contactOperator')}
                             </span>
                             <Link
                               href={`/trips/${trip.tripId}`}
                               className="text-[11px] bg-emerald-600 hover:bg-emerald-700 text-white px-2.5 py-1 rounded-lg font-medium flex items-center gap-1 transition-colors"
                             >
-                              Đặt vé ngay
+                              {t('bookNow')}
                               <ArrowRight className="w-3 h-3" />
                             </Link>
                           </div>
@@ -872,7 +984,7 @@ export const SupportWidget: React.FC = () => {
                     <div className="w-full mt-1.5 p-2.5 bg-amber-50 border border-amber-200 rounded-xl flex items-center justify-between gap-2 shadow-2xs">
                       <div className="flex items-center gap-1.5 text-amber-800 text-[11px]">
                         <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                        <span>Cần nhân viên CSKH hỗ trợ trực tiếp?</span>
+                        <span>{t('needHumanSupport')}</span>
                       </div>
                       <button
                         onClick={handleConnectHuman}

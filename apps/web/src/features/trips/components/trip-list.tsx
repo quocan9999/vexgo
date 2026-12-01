@@ -55,7 +55,22 @@ const EMPTY_META = {
   totalPages: 0,
 };
 
-function mapApiToTrip(item: ApiTrip): Trip {
+type DurationLabels = {
+  notUpdated: string;
+  hours: string;
+  minutes: string;
+};
+
+const DEFAULT_DURATION_LABELS: DurationLabels = {
+  notUpdated: 'Chưa cập nhật',
+  hours: 'giờ',
+  minutes: 'phút',
+};
+
+function mapApiToTrip(
+  item: ApiTrip,
+  durationLabels: DurationLabels = DEFAULT_DURATION_LABELS,
+): Trip {
   const depDate = new Date(item.departureTime);
   const arrDate = item.arrivalTime ? new Date(item.arrivalTime) : null;
   const duration = item.route.durationMinutes;
@@ -72,10 +87,10 @@ function mapApiToTrip(item: ApiTrip): Trip {
       : '—',
     duration:
       duration === null
-        ? 'Chưa cập nhật'
+        ? durationLabels.notUpdated
         : mins > 0
-          ? `${hrs} giờ ${mins} phút`
-          : `${hrs} giờ`,
+          ? `${hrs} ${durationLabels.hours} ${mins} ${durationLabels.minutes}`
+          : `${hrs} ${durationLabels.hours}`,
     vehicleType: item.vehicle.type,
     price: item.price ?? Number.NaN,
     availableSeats: item.availableSeats,
@@ -119,6 +134,7 @@ async function fetchTripsByRoute(
     toStationId?: number;
     fromAreaId?: number;
     toAreaId?: number;
+    durationLabels?: DurationLabels;
   },
 ): Promise<TripPage> {
   if (
@@ -148,12 +164,16 @@ async function fetchTripsByRoute(
       toAreaId: options?.toAreaId,
     }),
   );
-  const upcomingTrips = filterUpcomingTrips(response.data.map(mapApiToTrip));
+  const mappedTrips = response.data.map((item) =>
+    mapApiToTrip(item, options?.durationLabels),
+  );
+  const upcomingTrips = filterUpcomingTrips(mappedTrips);
+  const filteredOutCount = mappedTrips.length - upcomingTrips.length;
   return {
     trips: upcomingTrips,
     meta: {
       ...response.meta,
-      totalItems: Math.min(response.meta.totalItems, upcomingTrips.length),
+      totalItems: Math.max(0, response.meta.totalItems - filteredOutCount),
     },
     fromSubAreas: response.fromSubAreas,
     toSubAreas: response.toSubAreas,
@@ -352,13 +372,13 @@ export function TripList() {
 
   const outboundDateFormatted = formatDateLabel(date);
   const outboundLabel = outboundDateFormatted
-    ? `Ngày đi: ${outboundDateFormatted}`
-    : 'Ngày đi';
+    ? t('outboundDateLabel', { date: outboundDateFormatted })
+    : t('outboundDateEmpty');
 
   const returnDateFormatted = formatDateLabel(returnDate);
   const returnLabel = returnDateFormatted
-    ? `Ngày về: ${returnDateFormatted}`
-    : 'Ngày về';
+    ? t('returnDateLabel', { date: returnDateFormatted })
+    : t('returnDateEmpty');
 
   // Route key: changes when from/to/date change → used to auto-reset selections
   const routeKey = `${origin}|${destination}|${date}|${returnDate || ''}|${tripType || 'one-way'}|${fromAreaId || ''}|${toAreaId || ''}`;
@@ -398,7 +418,12 @@ export function TripList() {
   }
 
   const outboundSearchKey = `${origin}\u0000${destination}\u0000${date}\u0000${query}\u0000${vehicleType}\u0000${timeRange}\u0000${operator}\u0000${fromAreaId || ''}\u0000${toAreaId || ''}`;
-  const returnSearchKey = `${destination}\u0000${origin}\u0000${returnDate}\u0000${query}\u0000${vehicleType}\u0000${timeRange}\u0000${operator}`;
+  const returnSearchKey = `${destination}\u0000${origin}\u0000${returnDate}\u0000${query}\u0000${vehicleType}\u0000${timeRange}\u0000${operator}\u0000${toAreaId || ''}\u0000${fromAreaId || ''}`;
+  const durationLabels: DurationLabels = {
+    notUpdated: t('durationNotUpdated'),
+    hours: t('hours'),
+    minutes: t('minutes'),
+  };
   const outboundPage =
     outboundPageState.searchKey === outboundSearchKey
       ? outboundPageState.page
@@ -430,6 +455,7 @@ export function TripList() {
             toStationId,
             fromAreaId,
             toAreaId,
+            durationLabels,
           },
         );
         if (ignore) return;
@@ -447,7 +473,7 @@ export function TripList() {
         setOutboundTrips([]);
         setOutboundMeta(EMPTY_META);
         setErrorOutbound(
-          error instanceof Error ? error.message : 'Không thể tải chuyến xe',
+          error instanceof Error ? error.message : t('loadError'),
         );
       } finally {
         if (!ignore) setLoadingOutbound(false);
@@ -496,6 +522,15 @@ export function TripList() {
           vehicleType,
           timeRange,
           operator,
+          {
+            fromLocationId: toLocationId,
+            toLocationId: fromLocationId,
+            fromStationId: toStationId,
+            toStationId: fromStationId,
+            fromAreaId: toAreaId,
+            toAreaId: fromAreaId,
+            durationLabels,
+          },
         );
         if (ignore) return;
         setReturnTrips(response.trips);
@@ -506,7 +541,7 @@ export function TripList() {
         setReturnTrips([]);
         setReturnMeta(EMPTY_META);
         setErrorReturn(
-          error instanceof Error ? error.message : 'Không thể tải chuyến xe',
+          error instanceof Error ? error.message : t('loadError'),
         );
       } finally {
         if (!ignore) setLoadingReturn(false);
@@ -528,6 +563,12 @@ export function TripList() {
     timeRange,
     operator,
     retryCount,
+    fromLocationId,
+    toLocationId,
+    fromStationId,
+    toStationId,
+    fromAreaId,
+    toAreaId,
   ]);
 
   const effectiveActiveTab = isRoundTrip ? activeTab : 'outbound';
@@ -549,7 +590,7 @@ export function TripList() {
     effectiveActiveTab === 'outbound'
       ? errorOutbound
       : isDateOrderInvalid
-        ? 'Ngày đi không được lớn hơn ngày về'
+        ? t('errReturnDateBeforeDepart')
         : errorReturn;
   const activeMeta =
     effectiveActiveTab === 'outbound' ? outboundMeta : returnMeta;
@@ -639,9 +680,7 @@ export function TripList() {
 
   const loadingMore =
     effectiveActiveTab === 'outbound' ? loadingMoreOutbound : loadingMoreReturn;
-  const hasMore =
-    activeTrips.length < activeMeta.totalItems &&
-    currentPage < activeMeta.totalPages;
+  const hasMore = currentPage < activeMeta.totalPages;
 
   async function handleLoadMore() {
     if (effectiveActiveTab === 'outbound') {
@@ -660,6 +699,15 @@ export function TripList() {
           vehicleType,
           timeRange,
           operator,
+          {
+            fromLocationId,
+            toLocationId,
+            fromStationId,
+            toStationId,
+            fromAreaId,
+            toAreaId,
+            durationLabels,
+          },
         );
         setOutboundTrips((prev) => [...prev, ...response.trips]);
         setOutboundMeta(response.meta);
@@ -684,6 +732,15 @@ export function TripList() {
           vehicleType,
           timeRange,
           operator,
+          {
+            fromLocationId: toLocationId,
+            toLocationId: fromLocationId,
+            fromStationId: toStationId,
+            toStationId: fromStationId,
+            fromAreaId: toAreaId,
+            toAreaId: fromAreaId,
+            durationLabels,
+          },
         );
         setReturnTrips((prev) => [...prev, ...response.trips]);
         setReturnMeta(response.meta);
@@ -877,7 +934,7 @@ export function TripList() {
                       <option value="all">{t('allOperators')}</option>
                       {allOperators.map((op) => (
                         <option key={op} value={op}>
-                          Nhà xe {op}
+                          {t('operatorPrefix')} {op}
                         </option>
                       ))}
                     </select>
