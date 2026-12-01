@@ -24,6 +24,7 @@ import { getBookingPaymentDeadline } from '../common/booking-payment-deadline.js
 import {
   businessDateStartUtc,
   combineDeparture,
+  getTripEarliestDepartureTime,
   resolveBusinessTimeZone,
 } from '../common/time/business-date.js';
 import type { BookingQueryDto } from './dto/booking-query.dto.js';
@@ -89,6 +90,7 @@ export class BookingsService {
       where: { chuyenXeId: validTripId },
       include: {
         xe: true,
+        diemDonTraChuyenXes: true,
       },
     });
 
@@ -136,9 +138,8 @@ export class BookingsService {
       });
     }
 
-    const departureDateTime = combineDeparture(
-      trip.ngayKhoiHanh,
-      trip.gioKhoiHanh,
+    const departureDateTime = getTripEarliestDepartureTime(
+      trip,
       this.businessTimeZone,
     );
 
@@ -338,6 +339,7 @@ export class BookingsService {
       include: {
         tuyenXe: { include: { nhaXe: true } },
         xe: { include: { loaiXe: true, nhaXe: true } },
+        diemDonTraChuyenXes: true,
       },
     });
 
@@ -355,9 +357,8 @@ export class BookingsService {
       });
     }
 
-    const departureDateTime = combineDeparture(
-      trip.ngayKhoiHanh,
-      trip.gioKhoiHanh,
+    const departureDateTime = getTripEarliestDepartureTime(
+      trip,
       this.businessTimeZone,
     );
 
@@ -445,8 +446,13 @@ export class BookingsService {
           message: 'Điểm đón không hợp lệ hoặc không thuộc chuyến xe đã chọn.',
         });
       }
+      const baseDepartureDateTime = combineDeparture(
+        trip.ngayKhoiHanh,
+        trip.gioKhoiHanh,
+        this.businessTimeZone,
+      );
       const pickupActualTime = new Date(
-        departureDateTime.getTime() + diemDon.phutLech * 60 * 1000,
+        baseDepartureDateTime.getTime() + diemDon.phutLech * 60 * 1000,
       );
       const cutoffTime = new Date(Date.now() + 30 * 60 * 1000);
       if (pickupActualTime <= cutoffTime) {
@@ -561,6 +567,7 @@ export class BookingsService {
             {
               senderPointId: dto.senderPointId,
               receiverPointId: dto.receiverPointId,
+              pricingContext: 'BOOKING_LUGGAGE',
               bookingLimits: {
                 maxNonVehiclePackageWeightKg: 40,
                 maxNonVehicleDimensionsCm: {
@@ -572,6 +579,7 @@ export class BookingsService {
               items: dto.cargoItems!.map((item) => ({
                 name: item.name,
                 physicalType: item.type,
+                vehicleModel: item.motorbikeModel || item.bicycleType,
                 quantity: item.quantity,
                 weight: item.weight,
                 loaiHangHoaId: item.loaiHangHoaId,
@@ -957,6 +965,7 @@ export class BookingsService {
 
               return {
                 name: item.name.trim(),
+                tariffType: resolvedItem.input.tariffType,
                 quantity: item.quantity,
                 unitWeight: resolvedItem.effectiveUnitWeight,
                 length: item.length || null,

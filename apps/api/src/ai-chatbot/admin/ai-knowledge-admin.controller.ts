@@ -3,6 +3,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Param,
   ParseIntPipe,
   Patch,
@@ -18,7 +20,6 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { RequireRoles } from '../../auth/decorators/require-roles.decorator.js';
-import { TENANT_PRINCIPAL_ROLES } from '../../auth/principal-scope.js';
 import { CurrentPrincipal } from '../../auth/decorators/current-principal.decorator.js';
 import type { AuthPrincipal } from '../../auth/tokens/auth-principal.js';
 import { AiKnowledgeAdminService } from './ai-knowledge-admin.service.js';
@@ -29,7 +30,7 @@ import { UpdateKnowledgeDocumentDto } from './dto/update-knowledge-document.dto.
 @ApiTags('Admin - Quản trị Tri thức AI (AI Knowledge Management)')
 @ApiBearerAuth('JWT-auth')
 @Controller('ai-chatbot/admin/documents')
-@RequireRoles('SUPER_ADMIN', ...TENANT_PRINCIPAL_ROLES)
+@RequireRoles('SUPER_ADMIN', 'NHA_XE_ADMIN')
 export class AiKnowledgeAdminController {
   constructor(private readonly knowledgeAdminService: AiKnowledgeAdminService) {}
 
@@ -48,6 +49,22 @@ export class AiKnowledgeAdminController {
     @CurrentPrincipal() principal: AuthPrincipal,
   ) {
     return this.knowledgeAdminService.getDocuments(query, principal);
+  }
+
+  @Post('reindex-all')
+  @HttpCode(HttpStatus.OK)
+  @RequireRoles('SUPER_ADMIN')
+  @ApiOperation({
+    summary: 'Đánh chỉ mục lại toàn bộ tài liệu tri thức (Super Admin)',
+    description:
+      'Phân đoạn lại (re-chunk) và tạo lại vector embedding cho toàn bộ tài liệu hiện có theo cấu hình Chunk Size và Chunk Overlap mới nhất.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Đánh chỉ mục lại toàn bộ tài liệu thành công.',
+  })
+  async reindexAllDocuments(@CurrentPrincipal() principal: AuthPrincipal) {
+    return this.knowledgeAdminService.reindexAllDocuments(principal);
   }
 
   @Get(':id')

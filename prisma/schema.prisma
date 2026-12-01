@@ -455,6 +455,8 @@ model DonGiaoDich {
   thanhToans           ThanhToan[]
 
   @@index([comboCode], map: "DonGiaoDich_comboCode_idx")
+  @@index([trangThai, ngayTao], map: "DonGiaoDich_trangThai_ngayTao_idx")
+  @@index([soDienThoaiKhachHang, ngayTao], map: "DonGiaoDich_soDienThoaiKhachHang_ngayTao_idx")
 }
 
 model PhieuDatVe {
@@ -474,6 +476,8 @@ model PhieuDatVe {
   ves                 Ve[]
   suDungKhuyenMai     SuDungKhuyenMai?
   lichSuTrangThais    LichSuTrangThaiPhieuDatVe[]
+
+  @@index([trangThai], map: "PhieuDatVe_trangThai_idx")
 }
 
 model Ve {
@@ -693,6 +697,7 @@ model LoaiHangHoa {
 model HangHoa {
   hangHoaId        Int              @id @default(autoincrement()) @db.Int
   tenHang          String           @db.VarChar(150)
+  phanLoaiCuoc     String?          @db.VarChar(30)
   soLuong          Int              @db.Int
   khoiLuong        Decimal          @db.Decimal(10, 2)
   chieuDai         Decimal?         @db.Decimal(10, 2)
@@ -1112,7 +1117,7 @@ model AiKnowledgeDocument {
   scope         String              @default("GLOBAL") @db.VarChar(20)
   nhaXeId       Int?                @db.Int
   hierarchyPath String              @db.VarChar(500)
-  rawContent    String              @db.Text
+  rawContent    String              @db.LongText
   isActive      Boolean             @default(true)
   createdAt     DateTime            @default(now()) @db.DateTime(0)
   updatedAt     DateTime            @default(now()) @updatedAt @db.DateTime(0)
@@ -1198,6 +1203,12 @@ model AiChatbotSetting {
   leaseDurationSeconds Int      @default(60) @db.Int
   contextHistoryLimit  Int      @default(10) @db.Int
   temperature          Decimal  @default(0.15) @db.Decimal(3, 2)
+  chunkSize            Int      @default(900) @db.Int
+  chunkOverlap         Int      @default(150) @db.Int
+  similarityThreshold  Decimal  @default(0.45) @db.Decimal(3, 2)
+  highTierThreshold    Decimal  @default(0.70) @db.Decimal(3, 2)
+  topK                 Int      @default(5) @db.Int
+  denseWeight          Decimal  @default(0.70) @db.Decimal(3, 2)
   updatedAt            DateTime @default(now()) @updatedAt @db.DateTime(0)
 }
 

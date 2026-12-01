@@ -179,7 +179,14 @@ export class AuthService {
       where,
       include: {
         khachHang: { select: { khachHangId: true, hoTen: true } },
-        nhanVien: { select: { nhanVienId: true, hoTen: true } },
+        nhanVien: {
+          select: {
+            nhanVienId: true,
+            hoTen: true,
+            nhaXeId: true,
+            nhaXe: { select: { trangThai: true } },
+          },
+        },
         taiKhoanVaiTros: {
           include: { vaiTro: { select: { tenVaiTro: true } } },
         },
@@ -214,6 +221,16 @@ export class AuthService {
     }
 
     await assertAccountActive(this.prisma, account);
+
+    if (
+      account.nhanVien?.nhaXe &&
+      account.nhanVien.nhaXe.trangThai !== 'HOAT_DONG'
+    ) {
+      throw new ForbiddenException({
+        error: 'TENANT_INACTIVE',
+        message: 'Nhà xe hiện không hoạt động.',
+      });
+    }
 
     return this.prisma.$transaction((tx) =>
       this.tokenService.createSession(tx, {

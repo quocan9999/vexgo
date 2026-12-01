@@ -67,6 +67,12 @@ function formatDateOnly(date: Date | null | undefined): string | null {
   const y = date.getUTCFullYear();
   return `${d}-${m}-${y}`;
 }
+
+function maskCitizenId(cccd: string | null | undefined): string | null {
+  if (!cccd) return null;
+  if (cccd.length <= 4) return '*'.repeat(cccd.length);
+  return `${'*'.repeat(cccd.length - 4)}${cccd.slice(-4)}`;
+}
 @Injectable()
 export class CustomersService {
   constructor(
@@ -181,21 +187,23 @@ export class CustomersService {
     principal: AuthPrincipal,
     query: AdminCustomerQueryDto,
   ) {
-    const nhaXeId = this.requireTenantId(principal);
+    const nhaXeId = this.resolveOptionalTenantId(principal);
     const page = query.page ?? 1;
     const pageSize = query.pageSize ?? 10;
     const sortDirection = query.sortDirection ?? 'asc';
     const sortBy = query.sortBy ?? 'customerCode';
 
-    const andConditions: Prisma.KhachHangWhereInput[] = [
-      {
-        donGiaoDichs: {
-          some: {
-            nhaXeId,
+    const andConditions: Prisma.KhachHangWhereInput[] = nhaXeId !== null
+      ? [
+          {
+            donGiaoDichs: {
+              some: {
+                nhaXeId,
+              },
+            },
           },
-        },
-      },
-    ];
+        ]
+      : [];
 
     const trimmedSearch = query.search?.trim();
     if (trimmedSearch) {
@@ -286,16 +294,21 @@ export class CustomersService {
   }
 
   async getAdminCustomerById(principal: AuthPrincipal, customerId: number) {
-    const nhaXeId = this.requireTenantId(principal);
+    const isSuper = this.isSuperAdmin(principal);
+    const nhaXeId = this.resolveOptionalTenantId(principal);
 
     const customer = await this.prisma.khachHang.findFirst({
       where: {
         khachHangId: customerId,
-        donGiaoDichs: {
-          some: {
-            nhaXeId,
-          },
-        },
+        ...(nhaXeId !== null
+          ? {
+              donGiaoDichs: {
+                some: {
+                  nhaXeId,
+                },
+              },
+            }
+          : {}),
       },
       include: {
         taiKhoan: true,
@@ -319,7 +332,9 @@ export class CustomersService {
         dateOfBirth: formatDateOnly(customer.ngaySinh),
         gender: customer.gioiTinh ?? null,
         address: customer.diaChi ?? null,
-        citizenId: customer.cccd ?? null,
+        citizenId: isSuper
+          ? (customer.cccd ?? null)
+          : maskCitizenId(customer.cccd),
         loyaltyPoints: customer.diemTichLuy,
         account: {
           accountId: customer.taiKhoan.taiKhoanId,
@@ -342,7 +357,15 @@ export class CustomersService {
     customerId: number,
     dto: UpdateCustomerStatusDto,
   ) {
-    const nhaXeId = this.requireTenantId(principal);
+    const isSuper = this.isSuperAdmin(principal);
+    if (dto.status === TrangThaiTaiKhoan.BI_KHOA && !isSuper) {
+      throw new ForbiddenException({
+        error: 'FORBIDDEN_GLOBAL_LOCK',
+        message:
+          'Chỉ quản trị viên hệ thống (Super Admin) mới có quyền khóa vĩnh viễn tài khoản khách hàng.',
+      });
+    }
+    const nhaXeId = this.resolveOptionalTenantId(principal);
 
     let khoaDenNgay: Date | null = null;
     if (dto.status === TrangThaiTaiKhoan.TAM_KHOA) {
@@ -373,11 +396,15 @@ export class CustomersService {
     const customer = await this.prisma.khachHang.findFirst({
       where: {
         khachHangId: customerId,
-        donGiaoDichs: {
-          some: {
-            nhaXeId,
-          },
-        },
+        ...(nhaXeId !== null
+          ? {
+              donGiaoDichs: {
+                some: {
+                  nhaXeId,
+                },
+              },
+            }
+          : {}),
       },
       include: {
         taiKhoan: true,
@@ -451,17 +478,21 @@ export class CustomersService {
     customerId: number,
     query: AdminCustomerTransactionsQueryDto,
   ) {
-    const nhaXeId = this.requireTenantId(principal);
+    const nhaXeId = this.resolveOptionalTenantId(principal);
 
     // Verify tenant visibility
     const customer = await this.prisma.khachHang.findFirst({
       where: {
         khachHangId: customerId,
-        donGiaoDichs: {
-          some: {
-            nhaXeId,
-          },
-        },
+        ...(nhaXeId !== null
+          ? {
+              donGiaoDichs: {
+                some: {
+                  nhaXeId,
+                },
+              },
+            }
+          : {}),
       },
       select: {
         khachHangId: true,
@@ -481,7 +512,7 @@ export class CustomersService {
 
     const where: Prisma.DonGiaoDichWhereInput = {
       khachHangId: customerId,
-      nhaXeId,
+      ...(nhaXeId !== null ? { nhaXeId } : {}),
     };
 
     if (query.search?.trim()) {
@@ -566,17 +597,21 @@ export class CustomersService {
     customerId: number,
     query: AdminCustomerTicketsQueryDto,
   ) {
-    const nhaXeId = this.requireTenantId(principal);
+    const nhaXeId = this.resolveOptionalTenantId(principal);
 
     // Verify tenant visibility: customer must have at least one transaction with this tenant
     const customer = await this.prisma.khachHang.findFirst({
       where: {
         khachHangId: customerId,
-        donGiaoDichs: {
-          some: {
-            nhaXeId,
-          },
-        },
+        ...(nhaXeId !== null
+          ? {
+              donGiaoDichs: {
+                some: {
+                  nhaXeId,
+                },
+              },
+            }
+          : {}),
       },
       select: {
         khachHangId: true,
@@ -599,7 +634,7 @@ export class CustomersService {
         phieuDatVe: {
           donGiaoDich: {
             khachHangId: customerId,
-            nhaXeId,
+            ...(nhaXeId !== null ? { nhaXeId } : {}),
           },
         },
       },
@@ -708,17 +743,21 @@ export class CustomersService {
     customerId: number,
     query: AdminCustomerShipmentsQueryDto,
   ) {
-    const nhaXeId = this.requireTenantId(principal);
+    const nhaXeId = this.resolveOptionalTenantId(principal);
 
     // Verify tenant visibility: customer must have at least one transaction with this tenant
     const customer = await this.prisma.khachHang.findFirst({
       where: {
         khachHangId: customerId,
-        donGiaoDichs: {
-          some: {
-            nhaXeId,
-          },
-        },
+        ...(nhaXeId !== null
+          ? {
+              donGiaoDichs: {
+                some: {
+                  nhaXeId,
+                },
+              },
+            }
+          : {}),
       },
       select: {
         khachHangId: true,
@@ -740,7 +779,7 @@ export class CustomersService {
       {
         donGiaoDich: {
           khachHangId: customerId,
-          nhaXeId,
+          ...(nhaXeId !== null ? { nhaXeId } : {}),
         },
       },
     ];
@@ -842,6 +881,17 @@ export class CustomersService {
         totalPages,
       },
     };
+  }
+
+  private isSuperAdmin(principal: AuthPrincipal): boolean {
+    return Array.isArray(principal.roles) && principal.roles.includes('SUPER_ADMIN');
+  }
+
+  private resolveOptionalTenantId(principal: AuthPrincipal): number | null {
+    if (this.isSuperAdmin(principal)) {
+      return null;
+    }
+    return this.requireTenantId(principal);
   }
 
   private requireTenantId(principal: AuthPrincipal): number {

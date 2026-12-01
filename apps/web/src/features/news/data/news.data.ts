@@ -2,13 +2,16 @@ export interface NewsArticle {
   id: string;
   slug?: string;
   title: string;
+  titleEn?: string;
   date: string;
   author: string;
   readTime: string;
   category: 'TIN_TUC' | 'HUONG_DAN' | 'DU_LICH';
   categoryLabel: string;
+  categoryLabelEn?: string;
   img: string;
   summary: string;
+  summaryEn?: string;
   content: {
     heading?: string;
     text: string[];
@@ -26,14 +29,18 @@ export const NEWS_ARTICLES: NewsArticle[] = [
     id: '1',
     slug: 'limousine-vip-sai-gon-da-lat',
     title: 'Khai trương tuyến xe Limousine VIP TP.HCM - Đà Lạt phòng nằm đôi',
+    titleEn: 'Launching VIP Double-Cabin Limousine Route: HCMC - Da Lat',
     date: '28/10/2026',
     author: 'Ban biên tập VexGo',
     readTime: '4 phút đọc',
     category: 'TIN_TUC',
     categoryLabel: 'Tin tức vận tải',
+    categoryLabelEn: 'Transport News',
     img: '/images/promo2.jpg',
     summary:
       'VexGo cùng các đối tác nhà xe chính thức đưa vào khai thác dòng xe Limousine giường phòng cao cấp tuyến Sài Gòn - Đà Lạt với nhiều tiện ích vượt trội, nâng tầm trải nghiệm du lịch.',
+    summaryEn:
+      'VexGo and partner operators officially launch luxury cabin Limousines on the Saigon - Da Lat route with premium amenities for an elevated travel experience.',
     content: [
       {
         heading: 'Nâng cấp tiêu chuẩn chuyến đi Sài Gòn – Đà Lạt',
@@ -69,14 +76,18 @@ export const NEWS_ARTICLES: NewsArticle[] = [
     id: '2',
     slug: 'dat-ve-xe-khach-truc-tuyen',
     title: 'Đặt vé xe khách trực tuyến dễ dàng & an toàn trên nền tảng VexGo',
+    titleEn: 'Easy & Secure Online Bus Ticket Booking on VexGo',
     date: '18/10/2026',
     author: 'Bộ phận Hỗ trợ khách hàng',
     readTime: '3 phút đọc',
     category: 'HUONG_DAN',
     categoryLabel: 'Hướng dẫn đặt vé',
+    categoryLabelEn: 'Booking Guide',
     img: '/images/promo1.jpg',
     summary:
       'Trải nghiệm quy trình đặt vé xe khách số hóa toàn diện: tra cứu lịch trình minh bạch, chọn vị trí ngồi thực tế trên xe, thanh toán bảo mật và nhận vé điện tử tức thì.',
+    summaryEn:
+      'Experience a fully digital booking flow: transparent schedules, real-time seat selection, secure payment, and instant e-tickets.',
     content: [
       {
         heading: 'Chuyển đổi số trong trải nghiệm di chuyển liên tỉnh',
@@ -112,14 +123,18 @@ export const NEWS_ARTICLES: NewsArticle[] = [
     id: '3',
     slug: 'gui-hang-lien-tinh-sieu-toc',
     title: 'Mở rộng mạng lưới gửi hàng liên tỉnh theo xe khách siêu tốc',
+    titleEn: 'Expanding Express Interprovincial Bus Freight Network',
     date: '05/10/2026',
     author: 'Khối Dịch vụ Vận chuyển VexGo',
     readTime: '3 phút đọc',
     category: 'TIN_TUC',
     categoryLabel: 'Dịch vụ giao nhận',
+    categoryLabelEn: 'Freight Services',
     img: '/images/promo3.jpg',
     summary:
       'VexGo triển khai tính năng gửi hàng hóa liên tỉnh theo các tuyến xe khách chạy liên tục mỗi ngày, hỗ trợ tính cước tự động và giao nhận ngay trong ngày.',
+    summaryEn:
+      'VexGo launches interprovincial parcel shipping on daily coach routes with automatic fare calculation and same-day delivery.',
     content: [
       {
         heading: 'Giải pháp gửi hàng hóa liên tỉnh tiện lợi trong ngày',

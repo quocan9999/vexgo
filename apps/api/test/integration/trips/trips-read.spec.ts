@@ -601,6 +601,9 @@ describe('Trips read HTTP contract and authorization', () => {
       prisma.chuyenXe.findUnique.mockResolvedValueOnce({
         chuyenXeId: 101,
         trangThai: 'CHUA_KHOI_HANH',
+        ngayKhoiHanh: new Date('2099-01-01T00:00:00.000Z'),
+        gioKhoiHanh: new Date('1970-01-01T08:00:00.000Z'),
+        diemDonTraChuyenXes: [],
       });
       prisma.gheChuyenXe.findMany.mockResolvedValueOnce([
         {

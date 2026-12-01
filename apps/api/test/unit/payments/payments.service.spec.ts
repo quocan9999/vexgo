@@ -1026,9 +1026,10 @@ describe('PaymentsService', () => {
     it('settles all orders in a round-trip combo payment when transfer amount matches total', async () => {
       const secret = 'sepay-hmac-test-secret';
       setSepayConfig(secret, sepayAccountNumber);
+      prisma.donGiaoDich.findUnique.mockResolvedValue(null);
       const comboOrders = [
-        { donGiaoDichId: 201, comboCode: 'RT-COMBO-1234', tongTien: '560000', phieuDatVe: { phieuDatVeId: 301 } },
-        { donGiaoDichId: 202, comboCode: 'RT-COMBO-1234', tongTien: '200000', phieuDatVe: { phieuDatVeId: 302 } },
+        { donGiaoDichId: 201, comboCode: 'RT-COMBO-1234', tongTien: '560000', trangThai: 'CHO_THANH_TOAN', phieuDatVe: { phieuDatVeId: 301 } },
+        { donGiaoDichId: 202, comboCode: 'RT-COMBO-1234', tongTien: '200000', trangThai: 'CHO_THANH_TOAN', phieuDatVe: { phieuDatVeId: 302 } },
       ];
       prisma.donGiaoDich.findMany.mockResolvedValue(comboOrders);
       prisma.thanhToan.findMany.mockResolvedValue([]);
@@ -1052,12 +1053,75 @@ describe('PaymentsService', () => {
       }));
     });
 
+    it.each([false, true])('retries a stable combo after settlement state changes, interrupted=%s', async (interrupted) => {
+      const secret = 'sepay-hmac-test-secret';
+      setSepayConfig(secret, sepayAccountNumber);
+      const orders = [
+        { donGiaoDichId: 201, comboCode: 'RT-RETRY-1234', tongTien: '300000', trangThai: 'CHO_THANH_TOAN', phieuDatVe: { phieuDatVeId: 301 } },
+        { donGiaoDichId: 202, comboCode: 'RT-RETRY-1234', tongTien: '200000', trangThai: 'CHO_THANH_TOAN', phieuDatVe: { phieuDatVeId: 302 } },
+      ];
+      const events: Array<{
+        maGiaoDichSePay: string;
+        trangThai: string;
+        donGiaoDichId: number;
+        phuongThuc: string;
+        loaiGiaoDich: string;
+        soTien: string;
+      }> = [];
+      prisma.donGiaoDich.findUnique.mockResolvedValue(null);
+      // Apply the real query's status condition; a constant array hides the bug.
+      prisma.donGiaoDich.findMany.mockImplementation(async ({ where }: { where: { trangThai?: string } }) =>
+        orders.filter(order => !where.trangThai || order.trangThai === where.trangThai),
+      );
+      prisma.thanhToan.findMany.mockImplementation(async () => [...events]);
+      prisma.thanhToan.findFirst.mockImplementation(async ({ where }: { where: { donGiaoDichId: number } }) => ({
+        ...samplePayment, thanhToanId: where.donGiaoDichId, donGiaoDichId: where.donGiaoDichId, phuongThuc: 'SEPAY',
+      }));
+      let failedSecondLeg = false;
+      vi.spyOn(service, 'confirmPaymentSuccess').mockImplementation(async (params) => {
+        if (interrupted && params.paymentId === 202 && !failedSecondLeg) {
+          failedSecondLeg = true;
+          throw new Error('Second leg temporarily unavailable');
+        }
+        const order = orders.find(candidate => candidate.donGiaoDichId === params.paymentId)!;
+        expect(params.amount).toBe(Number(order.tongTien));
+        const expectedEvent = `77890-${orders.indexOf(order) + 1}`;
+        expect(params.providerTransactionId).toBe(expectedEvent);
+        if (!events.some(event => event.maGiaoDichSePay === expectedEvent)) {
+          events.push({
+            maGiaoDichSePay: expectedEvent, trangThai: 'THANH_CONG', donGiaoDichId: order.donGiaoDichId,
+            phuongThuc: 'SEPAY', loaiGiaoDich: 'THANH_TOAN', soTien: order.tongTien,
+          });
+          order.trangThai = 'DA_THANH_TOAN';
+        }
+        return { success: true };
+      });
+      const body = Buffer.from(JSON.stringify({
+        id: 77890, accountNumber: sepayAccountNumber, transactionDate: sepayTransactionDate,
+        code: 'RT-RETRY-1234', content: 'RT-RETRY-1234', transferType: 'in', transferAmount: 500000,
+      }));
+      const webhook = { rawBody: body, timestamp, signature: makeSepaySignature(body, timestamp, secret) };
+      if (interrupted) {
+        await expect(service.handleSepayWebhook(webhook)).rejects.toThrow('Second leg temporarily unavailable');
+        expect(orders.map(order => order.trangThai)).toEqual(['DA_THANH_TOAN', 'CHO_THANH_TOAN']);
+      } else {
+        await expect(service.handleSepayWebhook(webhook)).resolves.toMatchObject({ success: true });
+      }
+      await expect(service.handleSepayWebhook(webhook)).resolves.toMatchObject({ success: true });
+      await expect(service.handleSepayWebhook(webhook)).resolves.toMatchObject({ success: true });
+      expect(orders.map(order => order.trangThai)).toEqual(['DA_THANH_TOAN', 'DA_THANH_TOAN']);
+      expect(events.map(event => [event.maGiaoDichSePay, event.donGiaoDichId, event.soTien])).toEqual([
+        ['77890-1', 201, '300000'], ['77890-2', 202, '200000'],
+      ]);
+    });
+
     it('rejects round-trip combo payment when transfer amount mismatches total', async () => {
       const secret = 'sepay-hmac-test-secret';
       setSepayConfig(secret, sepayAccountNumber);
+      prisma.donGiaoDich.findUnique.mockResolvedValue(null);
       const comboOrders = [
-        { donGiaoDichId: 201, comboCode: 'RT-COMBO-1234', tongTien: '560000', phieuDatVe: { phieuDatVeId: 301 } },
-        { donGiaoDichId: 202, comboCode: 'RT-COMBO-1234', tongTien: '200000', phieuDatVe: { phieuDatVeId: 302 } },
+        { donGiaoDichId: 201, comboCode: 'RT-COMBO-1234', tongTien: '560000', trangThai: 'CHO_THANH_TOAN', phieuDatVe: { phieuDatVeId: 301 } },
+        { donGiaoDichId: 202, comboCode: 'RT-COMBO-1234', tongTien: '200000', trangThai: 'CHO_THANH_TOAN', phieuDatVe: { phieuDatVeId: 302 } },
       ];
       prisma.donGiaoDich.findMany.mockResolvedValue(comboOrders);
       const settle = vi.spyOn(service, 'confirmPaymentSuccess');
@@ -1125,6 +1189,193 @@ describe('PaymentsService', () => {
           mac: 'invalid_mac',
         }),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it('verifies VNPay and ZaloPay signatures in constant time', () => {
+      const vnpParams: any = {
+        vnp_Amount: '10000000',
+        vnp_ResponseCode: '00',
+        vnp_TxnRef: '100',
+      };
+      const signData = 'vnp_Amount=10000000&vnp_ResponseCode=00&vnp_TxnRef=100';
+      const validVnpHash = createHmac('sha512', (service as any).vnpayHashSecret)
+        .update(Buffer.from(signData, 'utf-8'))
+        .digest('hex');
+
+      expect(
+        service.verifyVnpaySignature({ ...vnpParams, vnp_SecureHash: validVnpHash.toUpperCase() }),
+      ).toBe(true);
+      expect(
+        service.verifyVnpaySignature({ ...vnpParams, vnp_SecureHash: 'a'.repeat(validVnpHash.length) }),
+      ).toBe(false);
+      expect(
+        service.verifyVnpaySignature({ ...vnpParams, vnp_SecureHash: 'short' }),
+      ).toBe(false);
+
+      const zaloData = '{"app_trans_id":100}';
+      const validMac = createHmac('sha256', (service as any).zalopayKey2)
+        .update(zaloData)
+        .digest('hex');
+      expect(service.verifyZaloPayMac({ data: zaloData, mac: validMac } as any)).toBe(true);
+      expect(service.verifyZaloPayMac({ data: zaloData, mac: 'b'.repeat(validMac.length) } as any)).toBe(false);
+    });
+
+    it.each([false, true])('prioritizes exact order codes and preserves event positions around a settled zero leg, zeroFirst=%s', async (zeroFirst) => {
+      const secret = 'sepay-hmac-test-secret';
+      setSepayConfig(secret, sepayAccountNumber);
+      const leg1 = {
+        donGiaoDichId: zeroFirst ? 202 : 201,
+        maDonGiaoDich: 'VEX-GD-0001',
+        comboCode: 'RT-COMBO-9999',
+        tongTien: '500000',
+        trangThai: 'CHO_THANH_TOAN',
+        phieuDatVe: { phieuDatVeId: 301 },
+      };
+      const leg2Zero = {
+        donGiaoDichId: zeroFirst ? 201 : 202,
+        maDonGiaoDich: 'VEX-GD-0002',
+        comboCode: 'RT-COMBO-9999',
+        tongTien: '0',
+        trangThai: 'DA_THANH_TOAN',
+        phieuDatVe: { phieuDatVeId: 302 },
+      };
+      prisma.donGiaoDich.findUnique.mockImplementation(async ({ where }: any) =>
+        where.maDonGiaoDich === 'VEX-GD-0001' ? leg1 : null,
+      );
+      prisma.donGiaoDich.findMany.mockResolvedValue(zeroFirst ? [leg2Zero, leg1] : [leg1, leg2Zero]);
+      prisma.thanhToan.findMany.mockResolvedValue([]);
+      prisma.thanhToan.findFirst.mockResolvedValue({ ...samplePayment, phuongThuc: 'SEPAY' });
+      const settle = vi.spyOn(service, 'confirmPaymentSuccess').mockResolvedValue({ success: true } as any);
+
+      const body = Buffer.from(
+        JSON.stringify({
+          id: 99112,
+          accountNumber: sepayAccountNumber,
+          transactionDate: sepayTransactionDate,
+          code: 'VEX-GD-0001',
+          content: 'CHUYEN KHOAN VEX-GD-0001',
+          transferType: 'in',
+          transferAmount: 500000,
+        }),
+      );
+      const res = await service.handleSepayWebhook({
+        rawBody: body,
+        timestamp,
+        signature: makeSepaySignature(body, timestamp, secret),
+      });
+
+      expect(res).toEqual({ success: true, message: 'Thanh toán combo khứ hồi SePay thành công.' });
+      expect(settle).toHaveBeenCalledTimes(1);
+      const providerTransactionId = `99112-${zeroFirst ? 2 : 1}`;
+      expect(settle).toHaveBeenCalledWith(expect.objectContaining({ amount: 500000, providerTransactionId }));
+      leg1.trangThai = 'DA_THANH_TOAN';
+      prisma.thanhToan.findMany.mockResolvedValue([{
+        ...samplePayment, phuongThuc: 'SEPAY', trangThai: 'THANH_CONG',
+        donGiaoDichId: leg1.donGiaoDichId, maGiaoDichSePay: providerTransactionId, soTien: '500000',
+      }]);
+      await expect(service.handleSepayWebhook({
+        rawBody: body, timestamp, signature: makeSepaySignature(body, timestamp, secret),
+      })).resolves.toMatchObject({ success: true });
+      expect(settle).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('P0-04: Voucher restoration on booking expiry', () => {
+    it('deletes SuDungKhuyenMai and decrements KhuyenMai.soLuotDaSuDung clamped >= 0', async () => {
+      const oldDate = new Date('2026-01-01T00:00:00.000Z');
+      prisma.phieuDatVe.findUnique
+        .mockResolvedValueOnce({ phieuDatVeId: 300, donGiaoDichId: 200 })
+        .mockResolvedValueOnce({
+          phieuDatVeId: 300,
+          donGiaoDichId: 200,
+          trangThai: 'CHO_THANH_TOAN',
+          donGiaoDich: {
+            donGiaoDichId: 200,
+            ngayTao: oldDate,
+            trangThai: 'CHO_THANH_TOAN',
+            phieuGuiHang: null,
+          },
+          ves: [],
+        });
+      prisma.thanhToan.findFirst.mockResolvedValue(null);
+      prisma.suDungKhuyenMai = {
+        findMany: vi.fn().mockResolvedValue([{ suDungKhuyenMaiId: 77, khuyenMaiId: 5 }]),
+        deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+      };
+      prisma.khuyenMai = {
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+      };
+
+      const expired = await service.expireBookingIfExpired(300, new Date('2026-01-01T01:00:00.000Z'));
+
+      expect(expired).toBe(true);
+      expect(prisma.suDungKhuyenMai.deleteMany).toHaveBeenCalledWith({
+        where: { suDungKhuyenMaiId: { in: [77] } },
+      });
+      expect(prisma.khuyenMai.updateMany).toHaveBeenCalledWith({
+        where: { khuyenMaiId: 5, soLuotDaSuDung: { gte: 1 } },
+        data: { soLuotDaSuDung: { decrement: 1 } },
+      });
+    });
+  });
+
+  describe('P1-05: Tenant scope, ID enumeration, and guest lookup', () => {
+    it('enforces nhaXeId scope for TENANT_PRINCIPAL_ROLES and allows SUPER_ADMIN', async () => {
+      const paymentWithTenant = {
+        ...samplePayment,
+        donGiaoDich: { ...samplePayment.donGiaoDich, nhaXeId: 42 },
+      };
+      prisma.thanhToan.findUnique.mockResolvedValue(paymentWithTenant);
+
+      const sameTenant: AuthPrincipal = {
+        taiKhoanId: 5,
+        sessionId: 's',
+        roles: ['NHA_XE_ADMIN'],
+        permissions: [],
+        nhanVienId: 11,
+        nhaXeId: 42,
+        loaiTaiKhoan: 'QUAN_TRI',
+      };
+      const otherTenant: AuthPrincipal = { ...sameTenant, nhaXeId: 99 };
+      const superAdmin: AuthPrincipal = {
+        taiKhoanId: 1,
+        sessionId: 's',
+        roles: ['SUPER_ADMIN'],
+        permissions: [],
+        nhanVienId: null,
+        nhaXeId: null,
+        loaiTaiKhoan: 'QUAN_TRI',
+      };
+
+      await expect(service.getPaymentStatus(100, sameTenant)).resolves.toMatchObject({ paymentId: 100 });
+      await expect(service.getPaymentStatus(100, superAdmin)).resolves.toMatchObject({ paymentId: 100 });
+      await expect(service.getPaymentStatus(100, otherTenant)).rejects.toThrow(ForbiddenException);
+    });
+
+    it('returns ForbiddenException instead of NotFoundException for customer missing payment (no ID enumeration)', async () => {
+      prisma.thanhToan.findUnique.mockResolvedValue(null);
+      await expect(service.getPaymentStatus(999, mockCustomerPrincipal)).rejects.toThrow(ForbiddenException);
+      await expect(service.getPaymentById(999, mockCustomerPrincipal)).rejects.toThrow(ForbiddenException);
+    });
+
+    it('supports guest payment status lookup via matching orderCode + phoneNumber only', async () => {
+      prisma.thanhToan.findUnique.mockResolvedValue({
+        ...samplePayment,
+        donGiaoDich: {
+          ...samplePayment.donGiaoDich,
+          khachHangId: null,
+          maDonGiaoDich: 'VEX-GD-GUEST1',
+          soDienThoaiKhachHang: '0912345678',
+        },
+      });
+
+      await expect(
+        service.getPaymentStatus(100, undefined, { orderCode: 'VEX-GD-GUEST1', phoneNumber: '+84912345678' }),
+      ).resolves.toMatchObject({ paymentId: 100, orderCode: 'VEX-GD-GUEST1' });
+
+      await expect(
+        service.getPaymentStatus(100, undefined, { orderCode: 'VEX-GD-GUEST1', phoneNumber: '0999999999' }),
+      ).rejects.toThrow(ForbiddenException);
     });
   });
 });

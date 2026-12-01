@@ -49,7 +49,7 @@ test('maps real trip fields into the existing booking UI model without fixture d
     province: 'TP.HCM',
     district: 'Đà Lạt',
     description: '',
-    timeAgo: '15/10/2026, 22:00',
+    timeAgo: '16/10/2026, 05:00',
     createdAt: '2026-10-15T22:00:00.000Z',
     authorName: 'Nhà xe A',
     authorCode: 'CX-21',

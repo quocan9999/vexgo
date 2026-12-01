@@ -78,7 +78,7 @@ export function SingleDateFilter({
                   value={value}
                   onChange={(event) => {
                     const next = event.target.value;
-                    onChange(next);
+                    if (next !== value) onChange(next);
                     if (next) setOpen(false);
                   }}
                 />
@@ -88,7 +88,7 @@ export function SingleDateFilter({
                 className="w-full"
                 disabled={!value}
                 onClick={() => {
-                  onChange('');
+                  if (value) onChange('');
                   setOpen(false);
                 }}
               >

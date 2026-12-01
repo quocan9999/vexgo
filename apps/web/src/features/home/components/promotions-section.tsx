@@ -4,6 +4,7 @@
 import React, { useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { ArrowRight, Copy, Check, X, Tag, Calendar, Bus, Percent } from 'lucide-react';
 
 interface PromoItem {
@@ -20,19 +21,20 @@ interface PromoItem {
 }
 
 export const PromotionsSection: React.FC = () => {
+  const t = useTranslations('home.promotionsSection');
   const [selectedPromo, setSelectedPromo] = useState<PromoItem | null>(null);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
   const promos: PromoItem[] = [
     {
       id: 1,
-      title: 'Ưu đãi vé xe mới - Giảm 10%',
-      desc: 'Giảm tối đa 50.000đ cho chuyến đi liên tỉnh đầu tiên',
+      title: t('promo1Title'),
+      desc: t('promo1Desc'),
       code: 'FUTA10',
       discount: 'Giảm 10% (Tối đa 50.000đ)',
-      tag: 'GIẢM 10%',
+      tag: t('promo1Tag'),
       img: '/images/promo2.jpg',
-      alt: 'Khuyến mãi vé xe khách giảm 10%',
+      alt: t('promo1Alt'),
       expiry: '31/12/2026',
       conditions: [
         'Áp dụng cho khách hàng đặt vé xe khách lần đầu trên nền tảng VexGo.',
@@ -43,13 +45,13 @@ export const PromotionsSection: React.FC = () => {
     },
     {
       id: 2,
-      title: 'Giảm 30K vé Limousine & khứ hồi',
-      desc: 'Tiết kiệm trực tiếp khi đặt vé phòng nằm VIP 2 chiều',
+      title: t('promo2Title'),
+      desc: t('promo2Desc'),
       code: 'FUTAFIX30K',
       discount: 'Giảm ngay 30.000đ',
-      tag: 'GIẢM 30K',
+      tag: t('promo2Tag'),
       img: '/images/promo1.jpg',
-      alt: 'Ưu đãi xe Limousine và vé khứ hồi',
+      alt: t('promo2Alt'),
       expiry: '31/12/2026',
       conditions: [
         'Áp dụng khi đặt vé xe Limousine phòng nằm hoặc đặt vé khứ hồi 2 chiều.',
@@ -60,13 +62,13 @@ export const PromotionsSection: React.FC = () => {
     },
     {
       id: 3,
-      title: 'Đồng hành mùa du lịch - Vé từ 180K',
-      desc: 'Khám phá TP.HCM - Đà Lạt - Nha Trang giá tốt nhất',
+      title: t('promo3Title'),
+      desc: t('promo3Desc'),
       code: 'VEXGO2026',
       discount: 'Ưu đãi tuyến hot từ 180.000đ',
-      tag: 'HOT DEAL',
+      tag: t('promo3Tag'),
       img: '/images/promo3.jpg',
-      alt: 'Khuyến mãi tuyến đường du lịch hot',
+      alt: t('promo3Alt'),
       expiry: '31/12/2026',
       conditions: [
         'Áp dụng cho các tuyến du lịch trọng điểm: TP.HCM - Đà Lạt, Phan Thiết, Nha Trang, Vũng Tàu.',
@@ -91,17 +93,17 @@ export const PromotionsSection: React.FC = () => {
         <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-4">
           <div className="text-center md:text-left flex-1">
             <h2 className="text-xl md:text-2xl font-black text-brand uppercase tracking-wide">
-              Khuyến mãi nổi bật
+              {t('title')}
             </h2>
             <p className="text-sm text-slate-500 font-medium mt-1">
-              Các chương trình ưu đãi giảm giá vé xe khách hấp dẫn dành riêng cho bạn
+              {t('subtitle')}
             </p>
           </div>
           <Link
             href="/promotions"
             className="text-sm font-bold text-[#FF5722] hover:text-[#E64A19] hover:underline flex items-center justify-center md:justify-end gap-1 transition-colors"
           >
-            <span>Xem tất cả ưu đãi</span>
+            <span>{t('viewAll')}</span>
             <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
@@ -138,17 +140,17 @@ export const PromotionsSection: React.FC = () => {
                       handleCopyCode(promo.code);
                     }}
                     className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[10px] font-bold tracking-wider bg-black/60 hover:bg-[#FF5722] backdrop-blur-xs text-amber-300 hover:text-white border border-white/20 transition-all cursor-pointer"
-                    title="Bấm để sao chép mã"
+                    title={t('copyTitle')}
                   >
                     {copiedCode === promo.code ? (
                       <>
                         <Check className="w-3 h-3 text-emerald-400" />
-                        <span>ĐÃ CHÉP</span>
+                        <span>{t('copied')}</span>
                       </>
                     ) : (
                       <>
                         <Copy className="w-3 h-3" />
-                        <span>MÃ: {promo.code}</span>
+                        <span>{t('codeLabel', { code: promo.code })}</span>
                       </>
                     )}
                   </button>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import {
   Bot,
   User,
@@ -11,6 +11,7 @@ import {
   ChevronDown,
   Sparkles,
 } from 'lucide-react';
+import { useLocale, useTranslations } from 'next-intl';
 import { Button } from '@/components/ui/action-button';
 import { Input } from '@/components/ui/input';
 import {
@@ -21,6 +22,7 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { sendTestChatMessage } from '../services/ai-knowledge-service';
+import { MarkdownContentRenderer } from './markdown-content-renderer';
 
 interface TestChatMessage {
   id: string;
@@ -40,58 +42,14 @@ interface AiKnowledgeTestDialogProps {
   onOpenChange: (open: boolean) => void;
 }
 
-function FormattedMessageText({ content, isUser }: { content: string; isUser: boolean }) {
-  if (isUser) {
-    return <span className="whitespace-pre-wrap">{content}</span>;
-  }
-
-  // Loại bỏ triệt để mọi mã tài liệu kỹ thuật rò rỉ nếu có
+function BotFormattedMessage({ content }: { content: string }) {
   const cleaned = content
     .replace(/[【\[]\s*DOC-[A-Z0-9_-]+\s*[】\]]/gi, '')
     .replace(/【[^】]*】/g, '')
     .replace(/\(\s*Nguồn:[^)]*\)/gi, '')
     .trim();
 
-  const lines = cleaned.split('\n');
-
-  return (
-    <div className="space-y-1.5 leading-relaxed text-xs">
-      {lines.map((line, idx) => {
-        const trimmed = line.trim();
-        if (!trimmed) {
-          return <div key={idx} className="h-1.5" />;
-        }
-
-        const isBullet = trimmed.startsWith('- ') || trimmed.startsWith('* ');
-        const textContent = isBullet ? trimmed.slice(2) : line;
-
-        const parts = textContent.split(/(\*\*[^*]+\*\*)/g);
-
-        const renderedLine = parts.map((part, pIdx) => {
-          if (part.startsWith('**') && part.endsWith('**')) {
-            const boldText = part.slice(2, -2);
-            return (
-              <strong key={pIdx} className="font-semibold text-slate-900">
-                {boldText}
-              </strong>
-            );
-          }
-          return <React.Fragment key={pIdx}>{part}</React.Fragment>;
-        });
-
-        if (isBullet) {
-          return (
-            <div key={idx} className="flex items-start gap-1.5 pl-0.5">
-              <span className="text-primary font-bold mt-0.5 select-none text-[10px]">•</span>
-              <div className="flex-1">{renderedLine}</div>
-            </div>
-          );
-        }
-
-        return <div key={idx}>{renderedLine}</div>;
-      })}
-    </div>
-  );
+  return <MarkdownContentRenderer content={cleaned} compact />;
 }
 
 function generateTestMessageId(offset = 0): string {
@@ -120,12 +78,14 @@ export function AiKnowledgeTestDialog({
   open,
   onOpenChange,
 }: AiKnowledgeTestDialogProps) {
-  const [messages, setMessages] = useState<TestChatMessage[]>([
+  const t = useTranslations('aiKnowledge.test');
+  const locale = useLocale();
+  const [messages, setMessages] = useState<TestChatMessage[]>(() => [
     {
       id: 'welcome',
       sender: 'bot',
-      text: 'Chào mừng bạn đến với môi trường Kiểm thử Trợ lý AI! Bạn có thể đặt câu hỏi để kiểm tra khả năng trả lời và đối soát nguồn trích dẫn RAG.',
-      time: 'Hệ thống',
+      text: t('initialGreeting'),
+      time: locale === 'en' ? 'System' : 'Hệ thống',
     },
   ]);
   const [input, setInput] = useState('');
@@ -191,11 +151,18 @@ export function AiKnowledgeTestDialog({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);
 
-  const quickQuestions = [
-    'Chính sách hoàn hủy vé thế nào?',
-    'Quy định hành lý mang theo ra sao?',
-    'Thời gian giữ vé thanh toán là bao lâu?',
-  ];
+  const quickQuestions =
+    locale === 'en'
+      ? [
+          'What is the ticket cancellation policy?',
+          'What are the carry-on and checked baggage rules?',
+          'How long can I hold a ticket before payment?',
+        ]
+      : [
+          'Chính sách hoàn hủy vé thế nào?',
+          'Quy định hành lý mang theo ra sao?',
+          'Thời gian giữ vé thanh toán là bao lâu?',
+        ];
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -210,11 +177,11 @@ export function AiKnowledgeTestDialog({
               <Sparkles className="size-4" />
             </span>
             <SheetTitle className="text-base font-bold text-foreground">
-              Kiểm thử Trợ lý AI (RAG Debugger)
+              {t('title')}
             </SheetTitle>
           </div>
           <SheetDescription className="text-xs text-muted-foreground mt-0.5">
-            Môi trường kiểm thử phản hồi của AI và đối soát trích dẫn quy chế dành cho nhà phát triển.
+            {t('description')}
           </SheetDescription>
         </SheetHeader>
 
@@ -223,7 +190,7 @@ export function AiKnowledgeTestDialog({
           <div className="flex items-center gap-2">
             <Code2 className="size-4 text-primary" />
             <span className="text-xs font-semibold text-foreground">
-              Đối soát nguồn RAG:
+              {t('debugLabel')}
             </span>
           </div>
           <button
@@ -241,7 +208,7 @@ export function AiKnowledgeTestDialog({
                 showCitationsDebug ? 'bg-amber-500 animate-pulse' : 'bg-muted-foreground/40'
               }`}
             />
-            {showCitationsDebug ? 'Đang bật (Hiển thị nguồn)' : 'Đang tắt (Clean UI)'}
+            {showCitationsDebug ? t('debugOn') : t('debugOff')}
           </button>
         </div>
 
@@ -275,7 +242,11 @@ export function AiKnowledgeTestDialog({
                       : 'bg-card border border-border text-foreground rounded-tl-xs'
                   }`}
                 >
-                  <FormattedMessageText content={msg.text} isUser={msg.sender === 'user'} />
+                  {msg.sender === 'user' ? (
+                    <span className="whitespace-pre-wrap">{msg.text}</span>
+                  ) : (
+                    <BotFormattedMessage content={msg.text} />
+                  )}
                 </div>
 
                 {/* Khối trích dẫn RAG (Chỉ hiển thị khi Admin Toggle = ON) */}
@@ -295,7 +266,7 @@ export function AiKnowledgeTestDialog({
                     >
                       <BookOpen className="size-3.5 text-amber-700 shrink-0" />
                       <span className="font-semibold text-amber-950">
-                        Nguồn trích dẫn ({msg.citations.length} điều khoản)
+                        {t('citationsBtn', { count: msg.citations.length })}
                       </span>
                       <ChevronDown
                         className={`size-3.5 ml-auto text-amber-700 transition-transform ${
@@ -314,7 +285,7 @@ export function AiKnowledgeTestDialog({
                             <div className="flex items-center justify-between font-semibold text-foreground gap-2">
                               <span className="truncate">{cite.title}</span>
                               <span className="text-[10px] text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 shrink-0 font-medium font-mono">
-                                Độ khớp: {cite.relevanceScore}%
+                                {t('relevanceLabel', { score: cite.relevanceScore })}
                               </span>
                             </div>
                             <p className="text-[10px] text-muted-foreground mt-0.5 leading-snug">
@@ -340,7 +311,7 @@ export function AiKnowledgeTestDialog({
           {loading && (
             <div className="flex items-center gap-2 text-xs text-muted-foreground p-2">
               <Loader2 className="size-3.5 animate-spin text-primary" />
-              <span>Trợ lý AI đang tra cứu và suy luận...</span>
+              <span>{locale === 'en' ? 'Thinking...' : 'Trợ lý AI đang tra cứu và suy luận...'}</span>
             </div>
           )}
 
@@ -374,12 +345,13 @@ export function AiKnowledgeTestDialog({
             <Input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Nhập câu hỏi để kiểm thử phản hồi RAG..."
+              placeholder={t('inputPlaceholder')}
               disabled={loading}
               className="h-10 text-xs"
             />
             <Button
               type="submit"
+              aria-label={t('sendAria')}
               disabled={!input.trim() || loading}
               className="h-10 px-3.5 gap-1.5"
             >

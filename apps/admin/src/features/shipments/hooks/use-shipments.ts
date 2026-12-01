@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { getShipments } from '../services/shipment-service';
 import type {
   ShipmentPaginationMeta,
@@ -20,9 +21,13 @@ export function useShipments() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const { searchInput, search, setSearchInput, resetSearch } =
+    useDebouncedSearch(() => {
+      setLoading(true);
+      setError(null);
+      setPage(1);
+    });
   const [status, setStatus] = useState<ShipmentStatus | ''>('');
   const [sortDirection, setSortDirection] =
     useState<ShipmentSortDirection>('desc');
@@ -30,17 +35,6 @@ export function useShipments() {
 
   const requestKey = JSON.stringify([page, search, status, sortDirection]);
   const activePage = result?.key === requestKey ? result.response : null;
-
-  useEffect(() => {
-    const timer = window.setTimeout(
-      () => {
-        setSearch(searchInput.trim());
-        setPage(1);
-      },
-      searchInput.trim() ? 300 : 0,
-    );
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -89,17 +83,22 @@ export function useShipments() {
   }
 
   function resetFilters() {
-    setLoading(true);
+    const hasFetchDepChange =
+      page !== 1 ||
+      search !== '' ||
+      status !== '' ||
+      sortDirection !== 'desc';
     setError(null);
-    setSearchInput('');
-    setSearch('');
+    resetSearch();
+    if (!hasFetchDepChange) return;
+    setLoading(true);
     setStatus('');
     setSortDirection('desc');
     setPage(1);
   }
 
   function handleSortDirectionChange(direction: ShipmentSortDirection) {
-    if (direction === sortDirection) return;
+    if (direction === sortDirection && page === 1) return;
     setLoading(true);
     setError(null);
     setSortDirection(direction);
@@ -121,19 +120,19 @@ export function useShipments() {
     error,
     searchInput,
     setSearchInput: (value: string) => {
-      setSearchInput(value);
-      setLoading(value.trim() !== search);
       setError(null);
+      setSearchInput(value);
     },
     page,
     setPage: (value: number) => {
-      if (value === page) return;
+      if (!Number.isSafeInteger(value) || value < 1 || value === page) return;
       setLoading(true);
       setError(null);
       setPage(value);
     },
     status,
     setStatus: (val: ShipmentStatus | '') => {
+      if (val === status && page === 1) return;
       setLoading(true);
       setError(null);
       setStatus(val);

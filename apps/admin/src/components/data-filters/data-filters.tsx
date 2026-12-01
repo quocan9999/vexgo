@@ -22,6 +22,19 @@ export type DateRangeValue = {
   to?: string;
 };
 
+/**
+ * Compare two normalized date ranges to avoid redundant fetches/loading states when unchanged.
+ */
+export function isSameDateRange(
+  a?: Partial<DateRangeValue> | null,
+  b?: Partial<DateRangeValue> | null,
+): boolean {
+  return (
+    (a?.from || undefined) === (b?.from || undefined) &&
+    (a?.to || undefined) === (b?.to || undefined)
+  );
+}
+
 type DateRangeFilterProps = {
   emptyValueLabel?: string;
   appearance?: 'resource';
@@ -66,17 +79,24 @@ export function DateRangeFilter({
 
   function applyRange() {
     if (!rangeIsValid) return;
-    onApply({
+    const nextRange: DateRangeValue = {
       from: draftFrom || undefined,
       to: draftTo || undefined,
-    });
+    };
+    if (isSameDateRange(nextRange, value)) {
+      setOpen(false);
+      return;
+    }
+    onApply(nextRange);
     setOpen(false);
   }
 
   function clearRange() {
     setDraftFrom('');
     setDraftTo('');
-    onApply(null);
+    if (value?.from || value?.to) {
+      onApply(null);
+    }
     setOpen(false);
   }
 

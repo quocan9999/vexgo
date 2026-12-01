@@ -9,10 +9,22 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
-import { ApiOperation, ApiParam, ApiResponse, ApiTags } from '@nestjs/swagger';
+import {
+  ApiBearerAuth,
+  ApiOperation,
+  ApiParam,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { Public, OptionalAuth } from '../auth/decorators/public.decorator.js';
-import { OptionalPrincipal } from '../auth/decorators/current-principal.decorator.js';
+import { RequireRoles } from '../auth/decorators/require-roles.decorator.js';
+import {
+  CurrentPrincipal,
+  OptionalPrincipal,
+} from '../auth/decorators/current-principal.decorator.js';
 import type { AuthPrincipal } from '../auth/tokens/auth-principal.js';
 import { AiChatbotService } from './ai-chatbot.service.js';
 import { SendMessageDto } from './dto/send-message.dto.js';
@@ -26,6 +38,8 @@ export class AiChatbotController {
 
   @Post('messages')
   @OptionalAuth()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Gửi tin nhắn tới Trợ lý ảo VexGo AI',
@@ -167,6 +181,26 @@ export class AiChatbotController {
       recoveryKey,
       principal?.taiKhoanId,
     );
+  }
+
+  @Post('admin/test-chat')
+  @ApiBearerAuth('JWT-auth')
+  @RequireRoles('SUPER_ADMIN', 'NHA_XE_ADMIN')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Kiểm thử Trợ lý ảo AI & RAG Debugger dành cho Quản trị viên',
+    description:
+      'Chạy mô phỏng câu hỏi khách hàng ở chế độ Sandbox (không yêu cầu tài khoản KhachHang và không lưu vào lịch sử hội thoại thật). Quản trị viên nhà xe tự động giới hạn trong phạm vi nhà xe của mình.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Phản hồi kiểm thử từ Trợ lý ảo AI kèm citations đối soát RAG.',
+  })
+  async testAdminChat(
+    @Body() dto: SendMessageDto,
+    @CurrentPrincipal() principal: AuthPrincipal,
+  ) {
+    return this.chatbotService.testAdminChat(dto, principal);
   }
 
   @Get('suggestions')

@@ -27,6 +27,7 @@ import {
 import { useAuthSession } from '@/features/auth/auth-session';
 import { customerApi } from '@/features/account/services/customer.api';
 import { hydrateUntouchedProfileField } from '../utils/profile-hydration';
+import { resolveInitialStopPointSelection } from '../utils/stop-point-selection';
 import {
   bookingsApi,
   type BookingQuoteData,
@@ -54,6 +55,10 @@ export interface RoundTripBookingProps {
   returnTripSeats: ApiTripSeat[];
   outboundApiTrip?: ApiTrip;
   returnApiTrip?: ApiTrip;
+  initialOutboundPickupStationId?: number;
+  initialOutboundDropoffStationId?: number;
+  initialReturnPickupStationId?: number;
+  initialReturnDropoffStationId?: number;
 }
 
 const ChairIcon = ({ className = 'w-7 h-9' }: { className?: string }) => (
@@ -238,7 +243,7 @@ function isValidCargoItem(item: ILuggageItem): boolean {
 }
 
 function generateRoundTripComboCode() {
-  return `RT${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+  return `RT-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
 }
 
 export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
@@ -250,6 +255,10 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
   returnTripSeats,
   outboundApiTrip,
   returnApiTrip,
+  initialOutboundPickupStationId,
+  initialOutboundDropoffStationId,
+  initialReturnPickupStationId,
+  initialReturnDropoffStationId,
 }) => {
   const router = useRouter();
   const t = useTranslations('booking');
@@ -418,6 +427,10 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
 
   // Khi người dùng tích/bỏ tích "Áp dụng giống chuyến đi"
   const handleToggleCopyOutbound = (checked: boolean) => {
+    if (checked && returnCargoCapacity && !returnCargoCapacity.acceptsShipments) {
+      setSubmitError(t('tripNoCargoNotice'));
+      return;
+    }
     setCopyOutboundToReturn(checked);
     if (checked) {
       // Sao chép các món hàng từ chuyến đi sang chuyến về (tạo id mới để độc lập)
@@ -446,52 +459,92 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
 
   const [outboundCargoRoutePoints, setOutboundCargoRoutePoints] =
     useState<ShipmentRoutePoints | null>(null);
+  const [outboundCargoRoutePointsLoading, setOutboundCargoRoutePointsLoading] =
+    useState(false);
+  const [outboundCargoRoutePointsError, setOutboundCargoRoutePointsError] =
+    useState<string | null>(null);
   const [returnCargoRoutePoints, setReturnCargoRoutePoints] =
     useState<ShipmentRoutePoints | null>(null);
+  const [returnCargoRoutePointsLoading, setReturnCargoRoutePointsLoading] =
+    useState(false);
+  const [returnCargoRoutePointsError, setReturnCargoRoutePointsError] =
+    useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     const tripId = Number(outboundPost.id);
+    setOutboundCargoRoutePoints(null);
+    setOutboundCargoRoutePointsError(null);
     if (
       outboundLuggageItems.filter(isValidCargoItem).length > 0 &&
       Number.isSafeInteger(tripId) &&
       tripId > 0
     ) {
+      setOutboundCargoRoutePointsLoading(true);
       shipmentsApi
         .getRoutePoints(tripId)
         .then(({ data }) => {
           if (active) setOutboundCargoRoutePoints(data);
         })
-        .catch(() => {});
+        .catch((error: unknown) => {
+          if (active) {
+            setOutboundCargoRoutePointsError(
+              error instanceof Error
+                ? error.message
+                : locale === 'en'
+                  ? 'Cannot load cargo sender and receiver points.'
+                  : 'Không thể tải điểm gửi và điểm nhận hàng.',
+            );
+          }
+        })
+        .finally(() => {
+          if (active) setOutboundCargoRoutePointsLoading(false);
+        });
     } else {
-      setOutboundCargoRoutePoints(null);
+      setOutboundCargoRoutePointsLoading(false);
     }
     return () => {
       active = false;
     };
-  }, [outboundLuggageItems, outboundPost.id]);
+  }, [outboundLuggageItems, outboundPost.id, locale]);
 
   useEffect(() => {
     let active = true;
     const tripId = Number(returnPost.id);
+    setReturnCargoRoutePoints(null);
+    setReturnCargoRoutePointsError(null);
     if (
       returnLuggageItems.filter(isValidCargoItem).length > 0 &&
       Number.isSafeInteger(tripId) &&
       tripId > 0
     ) {
+      setReturnCargoRoutePointsLoading(true);
       shipmentsApi
         .getRoutePoints(tripId)
         .then(({ data }) => {
           if (active) setReturnCargoRoutePoints(data);
         })
-        .catch(() => {});
+        .catch((error: unknown) => {
+          if (active) {
+            setReturnCargoRoutePointsError(
+              error instanceof Error
+                ? error.message
+                : locale === 'en'
+                  ? 'Cannot load cargo sender and receiver points.'
+                  : 'Không thể tải điểm gửi và điểm nhận hàng.',
+            );
+          }
+        })
+        .finally(() => {
+          if (active) setReturnCargoRoutePointsLoading(false);
+        });
     } else {
-      setReturnCargoRoutePoints(null);
+      setReturnCargoRoutePointsLoading(false);
     }
     return () => {
       active = false;
     };
-  }, [returnLuggageItems, returnPost.id]);
+  }, [returnLuggageItems, returnPost.id, locale]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -554,18 +607,34 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
     [outboundDropoffPoints],
   );
 
-  const [outboundPickupMode, setOutboundPickupMode] = useState<'station' | 'transfer'>('station');
-  const [outboundDropoffMode, setOutboundDropoffMode] = useState<'station' | 'transfer'>('station');
+  const initialOutboundPickupSelection = resolveInitialStopPointSelection(
+    outboundPickupPoints,
+    initialOutboundPickupStationId,
+  );
+  const initialOutboundDropoffSelection = resolveInitialStopPointSelection(
+    outboundDropoffPoints,
+    initialOutboundDropoffStationId,
+  );
 
-  const [selectedOutboundPickupPointId, setSelectedOutboundPickupPointId] = useState<number | null>(() => {
-    const defaultPoint = outboundPickupStations.find((p) => p.isDefault) || outboundPickupStations[0] || outboundPickupTransfers[0];
-    return defaultPoint?.diemDonTraChuyenXeId ?? null;
-  });
+  const [outboundPickupMode, setOutboundPickupMode] = useState<'station' | 'transfer'>(
+    initialOutboundPickupSelection.mode,
+  );
+  const [outboundDropoffMode, setOutboundDropoffMode] = useState<'station' | 'transfer'>(
+    initialOutboundDropoffSelection.mode,
+  );
 
-  const [selectedOutboundDropoffPointId, setSelectedOutboundDropoffPointId] = useState<number | null>(() => {
-    const defaultPoint = outboundDropoffStations.find((p) => p.isDefault) || outboundDropoffStations[0] || outboundDropoffTransfers[0];
-    return defaultPoint?.diemDonTraChuyenXeId ?? null;
-  });
+  const [selectedOutboundPickupPointId, setSelectedOutboundPickupPointId] = useState<number | null>(
+    initialOutboundPickupSelection.pointId,
+  );
+  const [selectedOutboundDropoffPointId, setSelectedOutboundDropoffPointId] = useState<number | null>(
+    initialOutboundDropoffSelection.pointId,
+  );
+  const [missingOutboundPickupStation, setMissingOutboundPickupStation] = useState<boolean>(
+    initialOutboundPickupSelection.missingRequestedStation,
+  );
+  const [missingOutboundDropoffStation, setMissingOutboundDropoffStation] = useState<boolean>(
+    initialOutboundDropoffSelection.missingRequestedStation,
+  );
 
   const [outboundPickupOverride, setOutboundPickupOverride] = useState<string | null>(null);
   const [outboundDropoffOverride, setOutboundDropoffOverride] = useState<string | null>(null);
@@ -592,61 +661,95 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
     [returnDropoffPoints],
   );
 
-  const [returnPickupMode, setReturnPickupMode] = useState<'station' | 'transfer'>('station');
-  const [returnDropoffMode, setReturnDropoffMode] = useState<'station' | 'transfer'>('station');
+  const initialReturnPickupSelection = resolveInitialStopPointSelection(
+    returnPickupPoints,
+    initialReturnPickupStationId,
+  );
+  const initialReturnDropoffSelection = resolveInitialStopPointSelection(
+    returnDropoffPoints,
+    initialReturnDropoffStationId,
+  );
 
-  const [selectedReturnPickupPointId, setSelectedReturnPickupPointId] = useState<number | null>(() => {
-    const defaultPoint = returnPickupStations.find((p) => p.isDefault) || returnPickupStations[0] || returnPickupTransfers[0];
-    return defaultPoint?.diemDonTraChuyenXeId ?? null;
-  });
+  const [returnPickupMode, setReturnPickupMode] = useState<'station' | 'transfer'>(
+    initialReturnPickupSelection.mode,
+  );
+  const [returnDropoffMode, setReturnDropoffMode] = useState<'station' | 'transfer'>(
+    initialReturnDropoffSelection.mode,
+  );
 
-  const [selectedReturnDropoffPointId, setSelectedReturnDropoffPointId] = useState<number | null>(() => {
-    const defaultPoint = returnDropoffStations.find((p) => p.isDefault) || returnDropoffStations[0] || returnDropoffTransfers[0];
-    return defaultPoint?.diemDonTraChuyenXeId ?? null;
-  });
+  const [selectedReturnPickupPointId, setSelectedReturnPickupPointId] = useState<number | null>(
+    initialReturnPickupSelection.pointId,
+  );
+  const [selectedReturnDropoffPointId, setSelectedReturnDropoffPointId] = useState<number | null>(
+    initialReturnDropoffSelection.pointId,
+  );
+  const [missingReturnPickupStation, setMissingReturnPickupStation] = useState<boolean>(
+    initialReturnPickupSelection.missingRequestedStation,
+  );
+  const [missingReturnDropoffStation, setMissingReturnDropoffStation] = useState<boolean>(
+    initialReturnDropoffSelection.missingRequestedStation,
+  );
 
   const [returnPickupOverride, setReturnPickupOverride] = useState<string | null>(null);
   const [returnDropoffOverride, setReturnDropoffOverride] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (outboundPickupPoints.length > 0 && selectedOutboundPickupPointId === null) {
-      const defaultPoint = outboundPickupStations.find((p) => p.isDefault) || outboundPickupStations[0] || outboundPickupTransfers[0];
-      if (defaultPoint?.diemDonTraChuyenXeId) {
-        setSelectedOutboundPickupPointId(defaultPoint.diemDonTraChuyenXeId);
-        setOutboundPickupMode(defaultPoint.type === 'transfer' ? 'transfer' : 'station');
-      }
-    }
-  }, [outboundPickupPoints, outboundPickupStations, outboundPickupTransfers, selectedOutboundPickupPointId]);
+  const outboundPickupKey = `${outboundApiTrip?.id ?? 'none'}:${initialOutboundPickupStationId ?? 'none'}:${outboundPickupPoints.length > 0 ? 'ready' : 'empty'}`;
+  const outboundDropoffKey = `${outboundApiTrip?.id ?? 'none'}:${initialOutboundDropoffStationId ?? 'none'}:${outboundDropoffPoints.length > 0 ? 'ready' : 'empty'}`;
+  const returnPickupKey = `${returnApiTrip?.id ?? 'none'}:${initialReturnPickupStationId ?? 'none'}:${returnPickupPoints.length > 0 ? 'ready' : 'empty'}`;
+  const returnDropoffKey = `${returnApiTrip?.id ?? 'none'}:${initialReturnDropoffStationId ?? 'none'}:${returnDropoffPoints.length > 0 ? 'ready' : 'empty'}`;
+
+  const resolvedOutboundPickupKeyRef = useRef<string>(outboundPickupKey);
+  const resolvedOutboundDropoffKeyRef = useRef<string>(outboundDropoffKey);
+  const resolvedReturnPickupKeyRef = useRef<string>(returnPickupKey);
+  const resolvedReturnDropoffKeyRef = useRef<string>(returnDropoffKey);
 
   useEffect(() => {
-    if (outboundDropoffPoints.length > 0 && selectedOutboundDropoffPointId === null) {
-      const defaultPoint = outboundDropoffStations.find((p) => p.isDefault) || outboundDropoffStations[0] || outboundDropoffTransfers[0];
-      if (defaultPoint?.diemDonTraChuyenXeId) {
-        setSelectedOutboundDropoffPointId(defaultPoint.diemDonTraChuyenXeId);
-        setOutboundDropoffMode(defaultPoint.type === 'transfer' ? 'transfer' : 'station');
-      }
-    }
-  }, [outboundDropoffPoints, outboundDropoffStations, outboundDropoffTransfers, selectedOutboundDropoffPointId]);
+    if (resolvedOutboundPickupKeyRef.current === outboundPickupKey) return;
+    resolvedOutboundPickupKeyRef.current = outboundPickupKey;
+    const resolved = resolveInitialStopPointSelection(
+      outboundPickupPoints,
+      initialOutboundPickupStationId,
+    );
+    setSelectedOutboundPickupPointId(resolved.pointId);
+    setOutboundPickupMode(resolved.mode);
+    setMissingOutboundPickupStation(resolved.missingRequestedStation);
+  }, [outboundPickupKey, outboundPickupPoints, initialOutboundPickupStationId]);
 
   useEffect(() => {
-    if (returnPickupPoints.length > 0 && selectedReturnPickupPointId === null) {
-      const defaultPoint = returnPickupStations.find((p) => p.isDefault) || returnPickupStations[0] || returnPickupTransfers[0];
-      if (defaultPoint?.diemDonTraChuyenXeId) {
-        setSelectedReturnPickupPointId(defaultPoint.diemDonTraChuyenXeId);
-        setReturnPickupMode(defaultPoint.type === 'transfer' ? 'transfer' : 'station');
-      }
-    }
-  }, [returnPickupPoints, returnPickupStations, returnPickupTransfers, selectedReturnPickupPointId]);
+    if (resolvedOutboundDropoffKeyRef.current === outboundDropoffKey) return;
+    resolvedOutboundDropoffKeyRef.current = outboundDropoffKey;
+    const resolved = resolveInitialStopPointSelection(
+      outboundDropoffPoints,
+      initialOutboundDropoffStationId,
+    );
+    setSelectedOutboundDropoffPointId(resolved.pointId);
+    setOutboundDropoffMode(resolved.mode);
+    setMissingOutboundDropoffStation(resolved.missingRequestedStation);
+  }, [outboundDropoffKey, outboundDropoffPoints, initialOutboundDropoffStationId]);
 
   useEffect(() => {
-    if (returnDropoffPoints.length > 0 && selectedReturnDropoffPointId === null) {
-      const defaultPoint = returnDropoffStations.find((p) => p.isDefault) || returnDropoffStations[0] || returnDropoffTransfers[0];
-      if (defaultPoint?.diemDonTraChuyenXeId) {
-        setSelectedReturnDropoffPointId(defaultPoint.diemDonTraChuyenXeId);
-        setReturnDropoffMode(defaultPoint.type === 'transfer' ? 'transfer' : 'station');
-      }
-    }
-  }, [returnDropoffPoints, returnDropoffStations, returnDropoffTransfers, selectedReturnDropoffPointId]);
+    if (resolvedReturnPickupKeyRef.current === returnPickupKey) return;
+    resolvedReturnPickupKeyRef.current = returnPickupKey;
+    const resolved = resolveInitialStopPointSelection(
+      returnPickupPoints,
+      initialReturnPickupStationId,
+    );
+    setSelectedReturnPickupPointId(resolved.pointId);
+    setReturnPickupMode(resolved.mode);
+    setMissingReturnPickupStation(resolved.missingRequestedStation);
+  }, [returnPickupKey, returnPickupPoints, initialReturnPickupStationId]);
+
+  useEffect(() => {
+    if (resolvedReturnDropoffKeyRef.current === returnDropoffKey) return;
+    resolvedReturnDropoffKeyRef.current = returnDropoffKey;
+    const resolved = resolveInitialStopPointSelection(
+      returnDropoffPoints,
+      initialReturnDropoffStationId,
+    );
+    setSelectedReturnDropoffPointId(resolved.pointId);
+    setReturnDropoffMode(resolved.mode);
+    setMissingReturnDropoffStation(resolved.missingRequestedStation);
+  }, [returnDropoffKey, returnDropoffPoints, initialReturnDropoffStationId]);
 
   const selectedOutboundPickupStop = React.useMemo(() => {
     if (!selectedOutboundPickupPointId) return null;
@@ -683,6 +786,7 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
       const first = pool[0];
       setSelectedOutboundPickupPointId(first.diemDonTraChuyenXeId ?? null);
       setOutboundPickupOverride(first.name);
+      setMissingOutboundPickupStation(false);
     }
   };
 
@@ -693,6 +797,7 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
       const first = pool[0];
       setSelectedOutboundDropoffPointId(first.diemDonTraChuyenXeId ?? null);
       setOutboundDropoffOverride(first.name);
+      setMissingOutboundDropoffStation(false);
     }
   };
 
@@ -703,6 +808,7 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
       const first = pool[0];
       setSelectedReturnPickupPointId(first.diemDonTraChuyenXeId ?? null);
       setReturnPickupOverride(first.name);
+      setMissingReturnPickupStation(false);
     }
   };
 
@@ -713,6 +819,7 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
       const first = pool[0];
       setSelectedReturnDropoffPointId(first.diemDonTraChuyenXeId ?? null);
       setReturnDropoffOverride(first.name);
+      setMissingReturnDropoffStation(false);
     }
   };
 
@@ -721,9 +828,10 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
     const numId = Number(val);
     if (!Number.isNaN(numId) && numId > 0) {
       setSelectedOutboundPickupPointId(numId);
+      setMissingOutboundPickupStation(false);
       const stop = outboundPickupPoints.find((p) => p.diemDonTraChuyenXeId === numId);
       if (stop) setOutboundPickupOverride(stop.name);
-    } else {
+    } else if (val) {
       setOutboundPickupOverride(val);
     }
   };
@@ -733,9 +841,10 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
     const numId = Number(val);
     if (!Number.isNaN(numId) && numId > 0) {
       setSelectedOutboundDropoffPointId(numId);
+      setMissingOutboundDropoffStation(false);
       const stop = outboundDropoffPoints.find((p) => p.diemDonTraChuyenXeId === numId);
       if (stop) setOutboundDropoffOverride(stop.name);
-    } else {
+    } else if (val) {
       setOutboundDropoffOverride(val);
     }
   };
@@ -745,9 +854,10 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
     const numId = Number(val);
     if (!Number.isNaN(numId) && numId > 0) {
       setSelectedReturnPickupPointId(numId);
+      setMissingReturnPickupStation(false);
       const stop = returnPickupPoints.find((p) => p.diemDonTraChuyenXeId === numId);
       if (stop) setReturnPickupOverride(stop.name);
-    } else {
+    } else if (val) {
       setReturnPickupOverride(val);
     }
   };
@@ -757,9 +867,10 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
     const numId = Number(val);
     if (!Number.isNaN(numId) && numId > 0) {
       setSelectedReturnDropoffPointId(numId);
+      setMissingReturnDropoffStation(false);
       const stop = returnDropoffPoints.find((p) => p.diemDonTraChuyenXeId === numId);
       if (stop) setReturnDropoffOverride(stop.name);
-    } else {
+    } else if (val) {
       setReturnDropoffOverride(val);
     }
   };
@@ -961,17 +1072,14 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
           (item.height && item.height > 80)),
     );
     if (oversizedItem) {
+      const legLabel =
+        oversizedItem.legTitle === 'Chuyến đi'
+          ? t('outboundTripLeg')
+          : t('returnTripLeg');
       setSubmitError(
-        `Kiện "${oversizedItem.type}" (${oversizedItem.legTitle}) vượt quá kích thước cho phép của hầm xe khách (Dài ≤ 150cm, Rộng ≤ 80cm, Cao ≤ 80cm).`,
-      );
-      return;
-    }
-
-    if (outboundLuggageWeight > 40 || returnLuggageWeight > 40) {
-      const exceedLeg = outboundLuggageWeight > 40 ? 'chuyến đi' : 'chuyến về';
-      const exceedWeight = outboundLuggageWeight > 40 ? outboundLuggageWeight : returnLuggageWeight;
-      setSubmitError(
-        `Tổng khối lượng hành lý ${exceedLeg} (${exceedWeight}kg) vượt quá hạn mức 40kg/chuyến khi đi kèm vé.`,
+        locale === 'en'
+          ? `Package "${oversizedItem.type}" (${legLabel}) exceeds bus cargo hold dimensions (L ≤ 150cm, W ≤ 80cm, H ≤ 80cm).`
+          : `Kiện "${oversizedItem.type}" (${legLabel}) vượt quá kích thước cho phép của hầm xe khách (Dài ≤ 150cm, Rộng ≤ 80cm, Cao ≤ 80cm).`,
       );
       return;
     }
@@ -1026,7 +1134,9 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
         overweightRegularCargoItem,
       );
       setSubmitError(
-        `Kiện "${overweightRegularCargoItem.type}" có khối lượng hiệu dụng ${effectiveUnitWeight}kg; mỗi kiện tối đa ${MAX_REGULAR_CARGO_PACKAGE_WEIGHT_KG}kg khi đi kèm vé.`,
+        locale === 'en'
+          ? `Package "${overweightRegularCargoItem.type}" has an effective weight of ${effectiveUnitWeight}kg; maximum ${MAX_REGULAR_CARGO_PACKAGE_WEIGHT_KG}kg per package when accompanying a ticket.`
+          : `Kiện "${overweightRegularCargoItem.type}" có khối lượng hiệu dụng ${effectiveUnitWeight}kg; mỗi kiện tối đa ${MAX_REGULAR_CARGO_PACKAGE_WEIGHT_KG}kg khi đi kèm vé.`,
       );
       return;
     }
@@ -1066,31 +1176,149 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
     const outboundCargo = mapCargo(outboundLuggageItems);
     const returnCargo = mapCargo(returnLuggageItems);
 
+    if ((outboundCargo && outboundCargoRoutePointsLoading) || (returnCargo && returnCargoRoutePointsLoading)) {
+      setSubmitError(
+        locale === 'en'
+          ? 'Loading cargo stations. Please try again.'
+          : 'Đang tải điểm gửi và điểm nhận hàng. Vui lòng thử lại.',
+      );
+      return;
+    }
+
+    if (outboundCargo && outboundCargoRoutePointsError) {
+      setSubmitError(outboundCargoRoutePointsError);
+      return;
+    }
+
+    if (
+      (outboundPickupPoints.length > 0 && selectedOutboundPickupPointId === null) ||
+      (outboundDropoffPoints.length > 0 && selectedOutboundDropoffPointId === null)
+    ) {
+      setSubmitError(
+        locale === 'en'
+          ? 'Please select valid pickup and drop-off points for the outbound trip.'
+          : 'Vui lòng chọn lại điểm đón/trả phù hợp cho chuyến đi.',
+      );
+      return;
+    }
+
+    if (
+      (returnPickupPoints.length > 0 && selectedReturnPickupPointId === null) ||
+      (returnDropoffPoints.length > 0 && selectedReturnDropoffPointId === null)
+    ) {
+      setSubmitError(
+        locale === 'en'
+          ? 'Please select valid pickup and drop-off points for the return trip.'
+          : 'Vui lòng chọn lại điểm đón/trả phù hợp cho chuyến về.',
+      );
+      return;
+    }
+
+    if (returnCargo && returnCargoRoutePointsError) {
+      setSubmitError(returnCargoRoutePointsError);
+      return;
+    }
+
+    if (returnCargo && returnCargoCapacity) {
+      if (!returnCargoCapacity.acceptsShipments) {
+        setSubmitError(
+          locale === 'en'
+            ? 'Return trip does not accept cargo or luggage shipments.'
+            : 'Chuyến về không nhận gửi hàng hóa/hành lý ký gửi.',
+        );
+        return;
+      }
+      if (copyOutboundToReturn) {
+        const validReturnItems = returnLuggageItems.filter(isValidCargoItem);
+        let motoCount = 0;
+        let bulkyCount = 0;
+        let parcelCount = 0;
+        for (const item of validReturnItems) {
+          const qty = item.quantity || 1;
+          if (item.type === 'Xe máy') {
+            motoCount += qty;
+          } else if (
+            item.type === 'Xe đạp' ||
+            item.packageSize === 'XL' ||
+            getEffectiveCargoUnitWeightKg(item) > 20
+          ) {
+            bulkyCount += qty;
+          } else {
+            parcelCount += qty;
+          }
+        }
+        if (
+          motoCount > returnCargoCapacity.capacities.motorcycles.remaining ||
+          bulkyCount > returnCargoCapacity.capacities.bulkyGoods.remaining ||
+          parcelCount > returnCargoCapacity.capacities.parcels.remaining
+        ) {
+          setSubmitError(
+            locale === 'en'
+              ? 'Return trip does not have enough remaining cargo capacity for the copied luggage.'
+              : 'Chuyến về không đủ sức chứa hàng hóa cho hành lý được sao chép từ chuyến đi.',
+          );
+          return;
+        }
+      }
+    }
+
     let outSenderPointId: number | undefined;
     let outReceiverPointId: number | undefined;
-    if (outboundCargo && outboundCargoRoutePoints) {
-      if (outboundCargoRoutePoints.senderPoints.length) {
+    if (outboundCargo) {
+      if (outboundCargoRoutePoints?.senderPoints.length) {
         outSenderPointId = outboundCargoRoutePoints.senderPoints[0].id;
       }
-      if (outboundCargoRoutePoints.receiverPoints.length) {
+      if (outboundCargoRoutePoints?.receiverPoints.length) {
         const candidate =
           outboundCargoRoutePoints.receiverPoints.find((p) => p.id !== outSenderPointId) ??
           outboundCargoRoutePoints.receiverPoints[outboundCargoRoutePoints.receiverPoints.length - 1];
         outReceiverPointId = candidate?.id;
       }
+      if (!outSenderPointId || !outReceiverPointId) {
+        setSubmitError(
+          locale === 'en'
+            ? 'No cargo stations available for the outbound route.'
+            : 'Chuyến đi chưa có điểm gửi/nhận hàng khả dụng.',
+        );
+        return;
+      }
+      if (outSenderPointId === outReceiverPointId) {
+        setSubmitError(
+          locale === 'en'
+            ? 'Outbound cargo sender and receiver points must be different.'
+            : 'Điểm gửi và điểm nhận hàng chuyến đi phải khác nhau.',
+        );
+        return;
+      }
     }
 
     let retSenderPointId: number | undefined;
     let retReceiverPointId: number | undefined;
-    if (returnCargo && returnCargoRoutePoints) {
-      if (returnCargoRoutePoints.senderPoints.length) {
+    if (returnCargo) {
+      if (returnCargoRoutePoints?.senderPoints.length) {
         retSenderPointId = returnCargoRoutePoints.senderPoints[0].id;
       }
-      if (returnCargoRoutePoints.receiverPoints.length) {
+      if (returnCargoRoutePoints?.receiverPoints.length) {
         const candidate =
           returnCargoRoutePoints.receiverPoints.find((p) => p.id !== retSenderPointId) ??
           returnCargoRoutePoints.receiverPoints[returnCargoRoutePoints.receiverPoints.length - 1];
         retReceiverPointId = candidate?.id;
+      }
+      if (!retSenderPointId || !retReceiverPointId) {
+        setSubmitError(
+          locale === 'en'
+            ? 'No cargo stations available for the return route.'
+            : 'Chuyến về chưa có điểm gửi/nhận hàng khả dụng.',
+        );
+        return;
+      }
+      if (retSenderPointId === retReceiverPointId) {
+        setSubmitError(
+          locale === 'en'
+            ? 'Return cargo sender and receiver points must be different.'
+            : 'Điểm gửi và điểm nhận hàng chuyến về phải khác nhau.',
+        );
+        return;
       }
     }
 
@@ -1215,6 +1443,8 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
       const b2 = returnBookingRes.data as CreatedBookingData;
 
       const totalOrderAmount = Number(b1.totalAmount) + Number(b2.totalAmount);
+      const serverLuggageFee = Number(b1.shippingFee || 0) + Number(b2.shippingFee || 0);
+      const finalLuggageFee = Number.isFinite(serverLuggageFee) ? serverLuggageFee : 0;
 
       const draft = createPaymentDraft({
         tripType: 'round-trip',
@@ -1230,8 +1460,8 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
             route: outboundRoute,
             departureTime: outboundDepartureTimeText,
             seats: outboundSeats,
-            pickup: outboundPost.province,
-            dropoff: outboundPost.district,
+            pickup: outboundPayload.pickupPoint,
+            dropoff: outboundPayload.dropoffPoint,
             unitFare: outboundUnitFare,
             subtotal: Number(b1.totalAmount),
             busCompanyName: outboundPost.authorName || 'VexGo Transport',
@@ -1248,8 +1478,8 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
             route: returnRoute,
             departureTime: returnDepartureTimeText,
             seats: returnSeats,
-            pickup: returnLocations.pickup,
-            dropoff: returnLocations.dropoff,
+            pickup: returnPayload.pickupPoint,
+            dropoff: returnPayload.dropoffPoint,
             unitFare: returnUnitFare,
             subtotal: Number(b2.totalAmount),
             busCompanyName: returnPost.authorName || 'VexGo Transport',
@@ -1263,15 +1493,15 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
           },
         ],
         luggage:
-          luggageWeight > 0 || luggageFee > 0 || allLuggageItems.length > 0
+          luggageWeight > 0 || finalLuggageFee > 0 || allLuggageItems.length > 0
             ? {
-                fee: luggageFee,
+                fee: finalLuggageFee,
                 weight: luggageWeight,
                 items: allLuggageItems,
                 info: {
                   count: allLuggageItems.length,
                   weight: luggageWeight,
-                  fee: luggageFee,
+                  fee: finalLuggageFee,
                   category: allLuggageItems[0]?.category || 'normal',
                 },
               }
@@ -1469,28 +1699,10 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
     returnSeatCount: returnSeats.length,
   });
 
-  // Tính giảm giá trên tổng tiền vé cả 2 chiều:
-  // - Nếu voucher giảm theo %: tỷ lệ giảm = discountAmount chiều đi / originalTotal chiều đi.
-  //   Mức giảm khứ hồi = min(rawRoundTripFare * tỷ lệ %, giamToiDa nếu có, hoặc tỷ lệ tương ứng).
-  // - Nếu voucher giảm theo số tiền cố định: trừ trọn vẹn số tiền giảm đó vào tổng đơn.
   const promotionDiscountAmount = (() => {
     if (!promotionQuote || !promotionQuote.discountAmount) return 0;
     const baseDiscount = Number(promotionQuote.discountAmount) || 0;
-    const baseOriginal = Number(promotionQuote.originalTotal) || 0;
-    if (baseDiscount <= 0 || baseOriginal <= 0 || rawRoundTripFare <= 0) return 0;
-
-    // Kiểm tra xem mã có phải giảm theo % không
-    const discountRatio = baseDiscount / baseOriginal;
-    const isPercentageDiscount = discountRatio > 0 && discountRatio < 1 && Math.abs(discountRatio * baseOriginal - baseDiscount) < 1;
-
-    if (isPercentageDiscount) {
-      // Giảm theo % trên tổng tiền 2 chiều
-      // Nếu có giảm tối đa, thì baseDiscount ở chiều đi có thể đã chạm trần (hoặc chưa chạm trần)
-      const calculatedDiscount = Math.round(rawRoundTripFare * discountRatio);
-      return Math.min(rawRoundTripFare, Math.max(baseDiscount, calculatedDiscount));
-    }
-
-    // Giảm số tiền cố định (hoặc đã chạm mức trần tối đa)
+    if (baseDiscount <= 0 || rawRoundTripFare <= 0) return 0;
     return Math.min(rawRoundTripFare, baseDiscount);
   })();
 
@@ -1502,10 +1714,10 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
     ? returnDate.split('-').reverse().join('/')
     : returnPost.createdAt;
   const departureLabel = departureDate
-    ? `${new Intl.DateTimeFormat('vi-VN', { weekday: 'long' }).format(new Date(`${departureDate}T00:00:00`))}, ${departureDateLabel}`
+    ? `${new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'vi-VN', { weekday: 'long' }).format(new Date(`${departureDate}T00:00:00`))}, ${departureDateLabel}`
     : departureDateLabel;
   const returnLabel = returnDate
-    ? `${new Intl.DateTimeFormat('vi-VN', { weekday: 'long' }).format(new Date(`${returnDate}T00:00:00`))}, ${returnDateLabel}`
+    ? `${new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'vi-VN', { weekday: 'long' }).format(new Date(`${returnDate}T00:00:00`))}, ${returnDateLabel}`
     : returnDateLabel;
   const outboundRoute = `${outboundPost.province} - ${outboundPost.district}`;
   const returnRoute = `${returnPost.province} - ${returnPost.district}`;
@@ -1716,10 +1928,10 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
                     className="min-h-11 rounded-lg bg-accent px-5 text-sm font-black text-white transition-colors hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {promotionStatus === 'loading'
-                      ? 'Đang kiểm tra…'
+                      ? t('checkingPromo')
                       : activePromotionCode
-                        ? 'Kiểm tra lại'
-                        : 'Áp dụng'}
+                        ? t('recheckPromo')
+                        : t('apply')}
                   </button>
                   {(promotionInput || activePromotionCode) && (
                     <button
@@ -1727,7 +1939,7 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
                       onClick={handleRemovePromotion}
                       className="min-h-11 rounded-lg border border-slate-300 px-4 text-sm font-bold text-slate-700 hover:bg-slate-50"
                     >
-                      Bỏ mã
+                      {t('remove')}
                     </button>
                   )}
                 </div>
@@ -1771,8 +1983,8 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
                           </div>
                           <p className="text-[11px] text-slate-500 font-medium">
                             {activePromotionCode
-                              ? `Đang dùng mã: ${activePromotionCode}`
-                              : 'Xem tất cả mã giảm giá áp dụng cho chuyến xe này'}
+                              ? t('promoActiveUsing', { code: activePromotionCode })
+                              : t('promoViewAllTripPromos')}
                           </p>
                         </div>
                       </div>
@@ -1791,17 +2003,17 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
             <div className="flex flex-col md:flex-row divide-y md:divide-y-0 md:divide-x divide-slate-200">
               <div className="flex-1 p-4 md:p-5">
                 <h2 className="text-base font-black text-slate-950 mb-4 flex items-center gap-2">
-                  Thông tin đón trả <Info className="w-4 h-4 text-accent" />
+                  {t('pickupDropoffInfo')} <Info className="w-4 h-4 text-accent" />
                 </h2>
                 <p className="text-xs font-bold text-slate-500 mb-4 capitalize">
-                  Chuyến đi - {departureLabel}
+                  {t('outboundTripLeg')} - {departureLabel}
                 </p>
 
                 <div className="space-y-4">
                   <div>
                     <div className="flex items-center justify-between mb-3">
                       <h3 className="text-xs font-black text-slate-700 uppercase">
-                        Điểm đón
+                        {t('pickupPoint')}
                       </h3>
                       {outboundPickupSurcharge > 0 && (
                         <span className="text-xs font-bold text-accent">
@@ -1833,38 +2045,55 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
                       </label>
                     </div>
                     <select
-                      value={selectedOutboundPickupPointId ?? (outboundPickupOverride || outboundPost.province)}
+                      value={
+                        (outboundPickupMode === 'transfer' ? outboundPickupTransfers : outboundPickupStations).length > 0
+                          ? (selectedOutboundPickupPointId ?? '')
+                          : (outboundPickupOverride || outboundPost.province)
+                      }
                       onChange={handleOutboundPickupSelect}
-                      className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm font-semibold outline-none focus:border-brand bg-white"
+                      className={`w-full h-10 px-3 rounded-lg border text-sm font-semibold outline-none focus:border-brand bg-white ${
+                        missingOutboundPickupStation ? 'border-amber-500' : 'border-slate-300'
+                      }`}
                     >
                       {(outboundPickupMode === 'transfer' ? outboundPickupTransfers : outboundPickupStations).length > 0 ? (
-                        (outboundPickupMode === 'transfer' ? outboundPickupTransfers : outboundPickupStations).map((p) => (
-                          <option key={p.diemDonTraChuyenXeId ?? p.id} value={p.diemDonTraChuyenXeId ?? p.name}>
-                            {p.time ? `${p.time} - ` : ''}{p.name}{p.phuPhi && p.phuPhi > 0 ? ` (+${p.phuPhi.toLocaleString('vi-VN')}đ)` : ''}
-                          </option>
-                        ))
+                        <>
+                          {selectedOutboundPickupPointId === null && (
+                            <option value="" disabled>
+                              {locale === 'en' ? '-- Please select a pickup point --' : '-- Vui lòng chọn điểm đón --'}
+                            </option>
+                          )}
+                          {(outboundPickupMode === 'transfer' ? outboundPickupTransfers : outboundPickupStations).map((p) => (
+                            <option key={p.diemDonTraChuyenXeId ?? p.id} value={p.diemDonTraChuyenXeId ?? p.name}>
+                              {p.time ? `${p.time} - ` : ''}{p.name}{p.phuPhi && p.phuPhi > 0 ? ` (+${formatMoney(p.phuPhi)})` : ''}
+                            </option>
+                          ))}
+                        </>
                       ) : (
                         <option value={outboundPost.province}>{outboundPost.province}</option>
                       )}
                     </select>
+                    {missingOutboundPickupStation && (
+                      <p className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5 mt-1.5">
+                        {locale === 'en'
+                          ? 'The pickup station from your search is no longer available on this trip. Please select again.'
+                          : 'Điểm đón từ tìm kiếm không còn khả dụng trên chuyến đi này. Vui lòng chọn lại.'}
+                      </p>
+                    )}
                     {selectedOutboundPickupStop?.address && (
                       <p className="text-[11px] text-slate-500 mt-1.5">
                         {selectedOutboundPickupStop.address}
                       </p>
                     )}
                     <p className="text-[11px] font-semibold text-slate-600 mt-2">
-                      Quý khách vui lòng có mặt tại điểm đón{' '}
-                      <strong className="text-accent">
-                        trước {selectedOutboundPickupStop?.phutCoMatTruoc ?? 20} phút ({outboundDepartureTimeText})
-                      </strong>{' '}
-                      để kiểm tra thông tin trước khi lên xe.
+                      {t('pickupBeThereEarly', { minutes: selectedOutboundPickupStop?.phutCoMatTruoc ?? 20 })}{' '}
+                      <strong className="text-accent">({outboundDepartureTimeText})</strong>
                     </p>
                   </div>
 
                   <div>
                     <div className="flex items-center justify-between mb-3">
                       <h3 className="text-xs font-black text-slate-700 uppercase">
-                        Điểm trả
+                        {t('dropoffPoint')}
                       </h3>
                       {outboundDropoffSurcharge > 0 && (
                         <span className="text-xs font-bold text-accent">
@@ -1896,20 +2125,40 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
                       </label>
                     </div>
                     <select
-                      value={selectedOutboundDropoffPointId ?? (outboundDropoffOverride || outboundPost.district)}
+                      value={
+                        (outboundDropoffMode === 'transfer' ? outboundDropoffTransfers : outboundDropoffStations).length > 0
+                          ? (selectedOutboundDropoffPointId ?? '')
+                          : (outboundDropoffOverride || outboundPost.district)
+                      }
                       onChange={handleOutboundDropoffSelect}
-                      className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm font-semibold outline-none focus:border-brand bg-white"
+                      className={`w-full h-10 px-3 rounded-lg border text-sm font-semibold outline-none focus:border-brand bg-white ${
+                        missingOutboundDropoffStation ? 'border-amber-500' : 'border-slate-300'
+                      }`}
                     >
                       {(outboundDropoffMode === 'transfer' ? outboundDropoffTransfers : outboundDropoffStations).length > 0 ? (
-                        (outboundDropoffMode === 'transfer' ? outboundDropoffTransfers : outboundDropoffStations).map((p) => (
-                          <option key={p.diemDonTraChuyenXeId ?? p.id} value={p.diemDonTraChuyenXeId ?? p.name}>
-                            {p.time ? `${p.time} - ` : ''}{p.name}{p.phuPhi && p.phuPhi > 0 ? ` (+${p.phuPhi.toLocaleString('vi-VN')}đ)` : ''}
-                          </option>
-                        ))
+                        <>
+                          {selectedOutboundDropoffPointId === null && (
+                            <option value="" disabled>
+                              {locale === 'en' ? '-- Please select a drop-off point --' : '-- Vui lòng chọn điểm trả --'}
+                            </option>
+                          )}
+                          {(outboundDropoffMode === 'transfer' ? outboundDropoffTransfers : outboundDropoffStations).map((p) => (
+                            <option key={p.diemDonTraChuyenXeId ?? p.id} value={p.diemDonTraChuyenXeId ?? p.name}>
+                              {p.time ? `${p.time} - ` : ''}{p.name}{p.phuPhi && p.phuPhi > 0 ? ` (+${formatMoney(p.phuPhi)})` : ''}
+                            </option>
+                          ))}
+                        </>
                       ) : (
                         <option value={outboundPost.district}>{outboundPost.district}</option>
                       )}
                     </select>
+                    {missingOutboundDropoffStation && (
+                      <p className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5 mt-1.5">
+                        {locale === 'en'
+                          ? 'The drop-off station from your search is no longer available on this trip. Please select again.'
+                          : 'Điểm trả từ tìm kiếm không còn khả dụng trên chuyến đi này. Vui lòng chọn lại.'}
+                      </p>
+                    )}
                     {selectedOutboundDropoffStop?.address && (
                       <p className="text-[11px] text-slate-500 mt-1.5">
                         {selectedOutboundDropoffStop.address}
@@ -1921,17 +2170,17 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
 
               <div className="flex-1 p-4 md:p-5">
                 <h2 className="text-base font-black text-slate-950 mb-4 flex items-center gap-2">
-                  Thông tin đón trả <Info className="w-4 h-4 text-accent" />
+                  {t('pickupDropoffInfo')} <Info className="w-4 h-4 text-accent" />
                 </h2>
                 <p className="text-xs font-bold text-slate-500 mb-4 capitalize">
-                  Chuyến về - {returnLabel}
+                  {t('returnTripLeg')} - {returnLabel}
                 </p>
 
                 <div className="space-y-4">
                   <div>
                     <div className="flex items-center justify-between mb-3">
                       <h3 className="text-xs font-black text-slate-700 uppercase">
-                        Điểm đón
+                        {t('pickupPoint')}
                       </h3>
                       {returnPickupSurcharge > 0 && (
                         <span className="text-xs font-bold text-accent">
@@ -1963,38 +2212,55 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
                       </label>
                     </div>
                     <select
-                      value={selectedReturnPickupPointId ?? (returnPickupOverride || returnLocations.pickup)}
+                      value={
+                        (returnPickupMode === 'transfer' ? returnPickupTransfers : returnPickupStations).length > 0
+                          ? (selectedReturnPickupPointId ?? '')
+                          : (returnPickupOverride || returnLocations.pickup)
+                      }
                       onChange={handleReturnPickupSelect}
-                      className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm font-semibold outline-none focus:border-brand bg-white"
+                      className={`w-full h-10 px-3 rounded-lg border text-sm font-semibold outline-none focus:border-brand bg-white ${
+                        missingReturnPickupStation ? 'border-amber-500' : 'border-slate-300'
+                      }`}
                     >
                       {(returnPickupMode === 'transfer' ? returnPickupTransfers : returnPickupStations).length > 0 ? (
-                        (returnPickupMode === 'transfer' ? returnPickupTransfers : returnPickupStations).map((p) => (
-                          <option key={p.diemDonTraChuyenXeId ?? p.id} value={p.diemDonTraChuyenXeId ?? p.name}>
-                            {p.time ? `${p.time} - ` : ''}{p.name}{p.phuPhi && p.phuPhi > 0 ? ` (+${p.phuPhi.toLocaleString('vi-VN')}đ)` : ''}
-                          </option>
-                        ))
+                        <>
+                          {selectedReturnPickupPointId === null && (
+                            <option value="" disabled>
+                              {locale === 'en' ? '-- Please select a pickup point --' : '-- Vui lòng chọn điểm đón --'}
+                            </option>
+                          )}
+                          {(returnPickupMode === 'transfer' ? returnPickupTransfers : returnPickupStations).map((p) => (
+                            <option key={p.diemDonTraChuyenXeId ?? p.id} value={p.diemDonTraChuyenXeId ?? p.name}>
+                              {p.time ? `${p.time} - ` : ''}{p.name}{p.phuPhi && p.phuPhi > 0 ? ` (+${formatMoney(p.phuPhi)})` : ''}
+                            </option>
+                          ))}
+                        </>
                       ) : (
                         <option value={returnLocations.pickup}>{returnLocations.pickup}</option>
                       )}
                     </select>
+                    {missingReturnPickupStation && (
+                      <p className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5 mt-1.5">
+                        {locale === 'en'
+                          ? 'The pickup station from your search is no longer available on this trip. Please select again.'
+                          : 'Điểm đón từ tìm kiếm không còn khả dụng trên chuyến về này. Vui lòng chọn lại.'}
+                      </p>
+                    )}
                     {selectedReturnPickupStop?.address && (
                       <p className="text-[11px] text-slate-500 mt-1.5">
                         {selectedReturnPickupStop.address}
                       </p>
                     )}
                     <p className="text-[11px] font-semibold text-slate-600 mt-2">
-                      Quý khách vui lòng có mặt tại điểm đón{' '}
-                      <strong className="text-accent">
-                        trước {selectedReturnPickupStop?.phutCoMatTruoc ?? 20} phút ({returnDepartureTimeText})
-                      </strong>{' '}
-                      để kiểm tra thông tin trước khi lên xe.
+                      {t('pickupBeThereEarly', { minutes: selectedReturnPickupStop?.phutCoMatTruoc ?? 20 })}{' '}
+                      <strong className="text-accent">({returnDepartureTimeText})</strong>
                     </p>
                   </div>
 
                   <div>
                     <div className="flex items-center justify-between mb-3">
                       <h3 className="text-xs font-black text-slate-700 uppercase">
-                        Điểm trả
+                        {t('dropoffPoint')}
                       </h3>
                       {returnDropoffSurcharge > 0 && (
                         <span className="text-xs font-bold text-accent">
@@ -2026,20 +2292,40 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
                       </label>
                     </div>
                     <select
-                      value={selectedReturnDropoffPointId ?? (returnDropoffOverride || returnLocations.dropoff)}
+                      value={
+                        (returnDropoffMode === 'transfer' ? returnDropoffTransfers : returnDropoffStations).length > 0
+                          ? (selectedReturnDropoffPointId ?? '')
+                          : (returnDropoffOverride || returnLocations.dropoff)
+                      }
                       onChange={handleReturnDropoffSelect}
-                      className="w-full h-10 px-3 rounded-lg border border-slate-300 text-sm font-semibold outline-none focus:border-brand bg-white"
+                      className={`w-full h-10 px-3 rounded-lg border text-sm font-semibold outline-none focus:border-brand bg-white ${
+                        missingReturnDropoffStation ? 'border-amber-500' : 'border-slate-300'
+                      }`}
                     >
                       {(returnDropoffMode === 'transfer' ? returnDropoffTransfers : returnDropoffStations).length > 0 ? (
-                        (returnDropoffMode === 'transfer' ? returnDropoffTransfers : returnDropoffStations).map((p) => (
-                          <option key={p.diemDonTraChuyenXeId ?? p.id} value={p.diemDonTraChuyenXeId ?? p.name}>
-                            {p.time ? `${p.time} - ` : ''}{p.name}{p.phuPhi && p.phuPhi > 0 ? ` (+${p.phuPhi.toLocaleString('vi-VN')}đ)` : ''}
-                          </option>
-                        ))
+                        <>
+                          {selectedReturnDropoffPointId === null && (
+                            <option value="" disabled>
+                              {locale === 'en' ? '-- Please select a drop-off point --' : '-- Vui lòng chọn điểm trả --'}
+                            </option>
+                          )}
+                          {(returnDropoffMode === 'transfer' ? returnDropoffTransfers : returnDropoffStations).map((p) => (
+                            <option key={p.diemDonTraChuyenXeId ?? p.id} value={p.diemDonTraChuyenXeId ?? p.name}>
+                              {p.time ? `${p.time} - ` : ''}{p.name}{p.phuPhi && p.phuPhi > 0 ? ` (+${formatMoney(p.phuPhi)})` : ''}
+                            </option>
+                          ))}
+                        </>
                       ) : (
                         <option value={returnLocations.dropoff}>{returnLocations.dropoff}</option>
                       )}
                     </select>
+                    {missingReturnDropoffStation && (
+                      <p className="text-[11px] font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-1.5 mt-1.5">
+                        {locale === 'en'
+                          ? 'The drop-off station from your search is no longer available on this trip. Please select again.'
+                          : 'Điểm trả từ tìm kiếm không còn khả dụng trên chuyến về này. Vui lòng chọn lại.'}
+                      </p>
+                    )}
                     {selectedReturnDropoffStop?.address && (
                       <p className="text-[11px] text-slate-500 mt-1.5">
                         {selectedReturnDropoffStop.address}
@@ -2068,10 +2354,10 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
                   )}
                 </div>
                 <LuggageStep
-                  title="HÀNH LÝ CỦA CHUYẾN ĐI"
+                  title={t('cargoOutboundTitle')}
                   route={outboundRoute}
                   time={outboundDepartureTimeText}
-                  seat={`Ghế: ${outboundSeats.join(', ') || '-'}`}
+                  seat={`${t('seat')}: ${outboundSeats.join(', ') || '-'}`}
                   passenger={customerName || (locale === 'vi' ? 'Khách hàng' : 'Customer')}
                   cargoCapacity={outboundCargoCapacity}
                   tripId={Number(outboundPost.id)}
@@ -2092,12 +2378,19 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
 
                   <div className="flex items-center gap-3">
                     {/* Checkbox sao chép từ chuyến đi */}
-                    <label className="inline-flex items-center gap-2 cursor-pointer select-none text-xs font-bold text-accent hover:text-accent-hover transition-colors">
+                    <label
+                      className={`inline-flex items-center gap-2 select-none text-xs font-bold transition-colors ${
+                        returnCargoCapacity && !returnCargoCapacity.acceptsShipments
+                          ? 'text-slate-400 cursor-not-allowed'
+                          : 'text-accent hover:text-accent-hover cursor-pointer'
+                      }`}
+                    >
                       <input
                         type="checkbox"
                         checked={copyOutboundToReturn}
+                        disabled={Boolean(returnCargoCapacity && !returnCargoCapacity.acceptsShipments)}
                         onChange={(e) => handleToggleCopyOutbound(e.target.checked)}
-                        className="rounded border-slate-300 text-accent focus:ring-accent accent-accent w-4 h-4 cursor-pointer"
+                        className="rounded border-slate-300 text-accent focus:ring-accent accent-accent w-4 h-4 cursor-pointer disabled:cursor-not-allowed"
                       />
                       <span>{t('copyOutboundLuggage')}</span>
                     </label>
@@ -2121,10 +2414,10 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
                   </div>
                 ) : (
                   <LuggageStep
-                    title="HÀNH LÝ CỦA CHUYẾN VỀ"
+                    title={t('cargoReturnTitle')}
                     route={returnRoute}
                     time={returnDepartureTimeText}
-                    seat={`Ghế: ${returnSeats.join(', ') || '-'}`}
+                    seat={`${t('seat')}: ${returnSeats.join(', ') || '-'}`}
                     passenger={customerName || (locale === 'vi' ? 'Khách hàng' : 'Customer')}
                     cargoCapacity={returnCargoCapacity}
                     tripId={Number(returnPost.id)}
@@ -2198,7 +2491,7 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
                     disabled={isSubmitting}
                     className="min-h-11 px-6 rounded-lg border border-slate-300 bg-white text-slate-600 font-bold text-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand disabled:opacity-60"
                   >
-                    Hủy
+                    {t('actionCancel')}
                   </button>
                   <button
                     type="button"
@@ -2452,11 +2745,11 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
               <div className="space-y-3 text-xs font-semibold text-slate-600">
                 <div className="flex justify-between">
                   <span>{t('outboundFareWithCount', { count: outboundSeats.length })}</span>
-                  <span>{outboundFare.toLocaleString('vi-VN')}đ</span>
+                  <span>{formatMoney(outboundFare)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>{t('returnFareWithCount', { count: returnSeats.length })}</span>
-                  <span>{returnFare.toLocaleString('vi-VN')}đ</span>
+                  <span>{formatMoney(returnFare)}</span>
                 </div>
                 {promotionQuote && promotionDiscountAmount > 0 && (
                   <div className="flex justify-between text-emerald-700">
@@ -2475,7 +2768,7 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
                 />
                 <div className="flex justify-between">
                   <span>{t('paymentFee')}</span>
-                  <span>0đ</span>
+                  <span>{formatMoney(0)}</span>
                 </div>
                 <div className="flex justify-between pt-3 border-t border-slate-200">
                   <span className="text-sm font-bold text-slate-900">
@@ -2705,7 +2998,7 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
                 <div className="flex justify-between gap-2 pt-2.5 border-t border-slate-200 mt-0.5">
                   <span className="font-black text-slate-700">{t('outboundFareLabel')}</span>
                   <strong className="text-right text-red-600 text-sm">
-                    {outboundFare.toLocaleString('vi-VN')}đ
+                    {formatMoney(outboundFare)}
                   </strong>
                 </div>
               </div>
@@ -2783,7 +3076,7 @@ export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
                 <div className="flex justify-between gap-2 pt-2.5 border-t border-slate-200 mt-0.5">
                   <span className="font-black text-slate-700">{t('returnFareLabel')}</span>
                   <strong className="text-right text-red-600 text-sm">
-                    {returnFare.toLocaleString('vi-VN')}đ
+                    {formatMoney(returnFare)}
                   </strong>
                 </div>
               </div>

@@ -13,6 +13,7 @@ describe('AiKnowledgeAdminController', () => {
     updateDocument: vi.fn(),
     toggleDocumentStatus: vi.fn(),
     deleteDocument: vi.fn(),
+    reindexAllDocuments: vi.fn(),
   } as unknown as AiKnowledgeAdminService;
 
   const principal: AuthPrincipal = {
@@ -77,5 +78,15 @@ describe('AiKnowledgeAdminController', () => {
 
     await controller.deleteDocument(1, principal);
     expect(mockService.deleteDocument).toHaveBeenCalledWith(1, principal);
+  });
+
+  it('should delegate reindexAllDocuments to service', async () => {
+    vi.mocked(mockService.reindexAllDocuments).mockResolvedValue({
+      data: { totalDocuments: 3, reindexedDocuments: 3, totalChunks: 12 },
+    });
+
+    const result = await controller.reindexAllDocuments(principal);
+    expect(mockService.reindexAllDocuments).toHaveBeenCalledWith(principal);
+    expect(result.data.totalChunks).toBe(12);
   });
 });

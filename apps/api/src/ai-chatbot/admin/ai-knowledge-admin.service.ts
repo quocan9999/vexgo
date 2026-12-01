@@ -4,12 +4,18 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import type { AuthPrincipal } from '../../auth/tokens/auth-principal.js';
 import { EmbeddingProviderService } from '../embedding/embedding-provider.service.js';
-import { TextChunkerService } from '../chunking/text-chunker.service.js';
+import {
+  TextChunkerService,
+  type SplitOptions,
+  type TextChunk,
+} from '../chunking/text-chunker.service.js';
+import { AiChatbotSettingsService } from './ai-chatbot-settings.service.js';
 import type { QueryKnowledgeDocumentsDto } from './dto/query-knowledge-documents.dto.js';
 import type { CreateKnowledgeDocumentDto } from './dto/create-knowledge-document.dto.js';
 import type { UpdateKnowledgeDocumentDto } from './dto/update-knowledge-document.dto.js';
@@ -22,7 +28,54 @@ export class AiKnowledgeAdminService {
     private readonly prisma: PrismaService,
     private readonly embeddingProvider: EmbeddingProviderService,
     private readonly textChunker: TextChunkerService,
+    @Optional() private readonly settingsService?: AiChatbotSettingsService,
   ) {}
+
+  private async getChunkingOptions(): Promise<SplitOptions | undefined> {
+    if (!this.settingsService) {
+      return undefined;
+    }
+    try {
+      const settings = await this.settingsService.getSettings();
+      return {
+        chunkSize: settings.chunkSize,
+        chunkOverlap: settings.chunkOverlap,
+      };
+    } catch (error) {
+      this.logger.warn(
+        `Không thể tải cấu hình chunk từ AiChatbotSetting, dùng giá trị mặc định: ${(error as Error).message}`,
+      );
+      return undefined;
+    }
+  }
+
+  private async insertDocumentChunks(
+    tx: Prisma.TransactionClient,
+    documentId: number,
+    chunks: TextChunk[],
+    embeddings: number[][],
+  ): Promise<void> {
+    if (chunks.length === 0) return;
+
+    const rows = chunks.map((chunk, i) => ({
+      documentId,
+      chunkIndex: chunk.chunkIndex,
+      headerPrefix: chunk.headerPrefix,
+      rawContent: chunk.rawContent,
+      groundedContent: chunk.groundedContent,
+      embedding: embeddings[i] || [],
+      embeddingModel: 'jina-embeddings-v3',
+    }));
+
+    if (typeof tx.aiKnowledgeChunk.createMany === 'function') {
+      await tx.aiKnowledgeChunk.createMany({ data: rows });
+      return;
+    }
+
+    for (const row of rows) {
+      await tx.aiKnowledgeChunk.create({ data: row });
+    }
+  }
 
   private isSuperAdmin(principal: AuthPrincipal): boolean {
     return Array.isArray(principal.roles) && principal.roles.includes('SUPER_ADMIN');
@@ -262,7 +315,10 @@ export class AiKnowledgeAdminService {
     const hierarchyPath = dto.hierarchyPath.trim();
 
     // 1. Phân đoạn nội dung ngoài transaction
-    const chunks = this.textChunker.splitText(rawContent, hierarchyPath);
+    const chunkOptions = await this.getChunkingOptions();
+    const chunks = chunkOptions
+      ? this.textChunker.splitText(rawContent, hierarchyPath, chunkOptions)
+      : this.textChunker.splitText(rawContent, hierarchyPath);
 
     // 2. Nhúng vector cho toàn bộ chunks (gọi external service ngoài transaction)
     const passageTexts = chunks.map((c) => c.groundedContent);
@@ -286,21 +342,7 @@ export class AiKnowledgeAdminService {
         },
       });
 
-      for (let i = 0; i < chunks.length; i++) {
-        const chunk = chunks[i];
-        const embedding = embeddings[i] || [];
-        await tx.aiKnowledgeChunk.create({
-          data: {
-            documentId: document.id,
-            chunkIndex: chunk.chunkIndex,
-            headerPrefix: chunk.headerPrefix,
-            rawContent: chunk.rawContent,
-            groundedContent: chunk.groundedContent,
-            embedding,
-            embeddingModel: 'jina-embeddings-v3',
-          },
-        });
-      }
+      await this.insertDocumentChunks(tx, document.id, chunks, embeddings);
 
       return tx.aiKnowledgeDocument.findUnique({
         where: { id: document.id },
@@ -377,7 +419,10 @@ export class AiKnowledgeAdminService {
     let newEmbeddings: number[][] = [];
 
     if (shouldReindex) {
-      newChunks = this.textChunker.splitText(newRawContent, newHierarchyPath);
+      const chunkOptions = await this.getChunkingOptions();
+      newChunks = chunkOptions
+        ? this.textChunker.splitText(newRawContent, newHierarchyPath, chunkOptions)
+        : this.textChunker.splitText(newRawContent, newHierarchyPath);
       const passageTexts = newChunks.map((c) => c.groundedContent);
       newEmbeddings =
         passageTexts.length > 0
@@ -386,7 +431,7 @@ export class AiKnowledgeAdminService {
     }
 
     const updated = await this.prisma.$transaction(async (tx) => {
-      const doc = await tx.aiKnowledgeDocument.update({
+      await tx.aiKnowledgeDocument.update({
         where: { id },
         data: {
           title: dto.title !== undefined ? dto.title.trim() : undefined,
@@ -406,22 +451,7 @@ export class AiKnowledgeAdminService {
           where: { documentId: id },
         });
 
-        // Chèn phân mảnh mới
-        for (let i = 0; i < newChunks.length; i++) {
-          const chunk = newChunks[i];
-          const embedding = newEmbeddings[i] || [];
-          await tx.aiKnowledgeChunk.create({
-            data: {
-              documentId: id,
-              chunkIndex: chunk.chunkIndex,
-              headerPrefix: chunk.headerPrefix,
-              rawContent: chunk.rawContent,
-              groundedContent: chunk.groundedContent,
-              embedding,
-              embeddingModel: 'jina-embeddings-v3',
-            },
-          });
-        }
+        await this.insertDocumentChunks(tx, id, newChunks, newEmbeddings);
       }
 
       return tx.aiKnowledgeDocument.findUnique({
@@ -534,6 +564,67 @@ export class AiKnowledgeAdminService {
       data: {
         success: true,
         message: 'Đã xóa tài liệu và các đoạn phân mảnh thành công.',
+      },
+    };
+  }
+
+  /**
+   * Đánh chỉ mục lại toàn bộ tài liệu tri thức theo cấu hình Chunk Size / Chunk Overlap hiện tại.
+   * Chỉ SUPER_ADMIN được phép thực hiện thao tác toàn hệ thống này.
+   */
+  async reindexAllDocuments(principal: AuthPrincipal) {
+    if (!this.isSuperAdmin(principal)) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        error: 'ROLE_FORBIDDEN',
+        message: 'Chỉ Quản trị viên hệ thống (Super Admin) mới được đánh chỉ mục lại toàn bộ tài liệu.',
+      });
+    }
+
+    const chunkOptions = await this.getChunkingOptions();
+    const documents = await this.prisma.aiKnowledgeDocument.findMany({
+      orderBy: { id: 'asc' },
+      select: {
+        id: true,
+        documentCode: true,
+        hierarchyPath: true,
+        rawContent: true,
+      },
+    });
+
+    let reindexedDocuments = 0;
+    let totalChunks = 0;
+
+    for (const doc of documents) {
+      const chunks = chunkOptions
+        ? this.textChunker.splitText(doc.rawContent, doc.hierarchyPath, chunkOptions)
+        : this.textChunker.splitText(doc.rawContent, doc.hierarchyPath);
+      const passageTexts = chunks.map((c) => c.groundedContent);
+      const embeddings =
+        passageTexts.length > 0
+          ? await this.embeddingProvider.embedPassages(passageTexts)
+          : [];
+
+      await this.prisma.$transaction(async (tx) => {
+        await tx.aiKnowledgeChunk.deleteMany({
+          where: { documentId: doc.id },
+        });
+        await this.insertDocumentChunks(tx, doc.id, chunks, embeddings);
+      });
+
+      reindexedDocuments += 1;
+      totalChunks += chunks.length;
+    }
+
+    this.logger.log(
+      `Re-indexed ${reindexedDocuments}/${documents.length} knowledge documents (${totalChunks} total chunks).`,
+    );
+
+    return {
+      data: {
+        totalDocuments: documents.length,
+        reindexedDocuments,
+        totalChunks,
       },
     };
   }

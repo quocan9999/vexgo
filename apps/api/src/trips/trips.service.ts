@@ -102,6 +102,7 @@ export interface StopPointPayload {
   phuPhi?: number;
   phutCoMatTruoc?: number;
   diemDonTraChuyenXeId?: number;
+  stationId?: number;
   benTrungChuyen?: {
     id: number;
     name: string;
@@ -230,11 +231,17 @@ function mapStationType(
   }
 }
 
+type TripSegmentSearchContext = {
+  fromStationId?: number;
+  toStationId?: number;
+};
+
 function computePickupAndDropoffPoints(
   trip: TripRecord,
   departureTimeIso: string,
   arrivalTimeIso: string | null,
   businessTimeZone: string,
+  searchContext?: TripSegmentSearchContext,
 ) {
   const customPoints = (trip.diemDonTraChuyenXes ?? []).filter(
     (p) =>
@@ -282,6 +289,7 @@ function computePickupAndDropoffPoints(
         phuPhi: Number(p.phuPhi ?? 0),
         phutCoMatTruoc: p.phutCoMatTruoc ?? 15,
         diemDonTraChuyenXeId: p.diemDonTraChuyenXeId,
+        stationId: p.diemDonTraId ?? p.diemDonTra.diemDonTraId,
         benTrungChuyen: p.diemDonTra.benTrungChuyen
           ? {
               id: p.diemDonTra.benTrungChuyen.diemDonTraId,
@@ -298,9 +306,76 @@ function computePickupAndDropoffPoints(
     const pickupPoints = allStops.filter((p) => p.role === 'DON');
     const dropoffPoints = allStops.filter((p) => p.role === 'TRA');
 
-    const firstPickup = pickupPoints[0] || allStops[0];
-    const lastDropoff =
+    const defaultFirstPickup = pickupPoints[0] || allStops[0];
+    const defaultLastDropoff =
       dropoffPoints[dropoffPoints.length - 1] || allStops[allStops.length - 1];
+
+    let selectedPickup = defaultFirstPickup;
+    let selectedDropoff = defaultLastDropoff;
+    let hasInvalidSegmentOrder = false;
+
+    const requestedFromStationId = searchContext?.fromStationId;
+    const requestedToStationId = searchContext?.toStationId;
+
+    if (requestedFromStationId || requestedToStationId) {
+      const matchedPickups = requestedFromStationId
+        ? pickupPoints.filter((p) => p.stationId === requestedFromStationId)
+        : [];
+      const matchedDropoffs = requestedToStationId
+        ? dropoffPoints.filter((p) => p.stationId === requestedToStationId)
+        : [];
+
+      if (matchedPickups.length > 0 && matchedDropoffs.length > 0) {
+        let bestPair:
+          | { pickup: StopPointPayload; dropoff: StopPointPayload }
+          | undefined;
+        for (const pickup of matchedPickups) {
+          const strictDropoff = matchedDropoffs.find(
+            (dropoff) => (dropoff.phutLech ?? 0) > (pickup.phutLech ?? 0),
+          );
+          if (strictDropoff) {
+            bestPair = { pickup, dropoff: strictDropoff };
+            break;
+          }
+        }
+        if (!bestPair) {
+          for (const pickup of matchedPickups) {
+            const nonNegativeDropoff = matchedDropoffs.find(
+              (dropoff) => (dropoff.phutLech ?? 0) >= (pickup.phutLech ?? 0),
+            );
+            if (nonNegativeDropoff) {
+              bestPair = { pickup, dropoff: nonNegativeDropoff };
+              break;
+            }
+          }
+        }
+
+        if (bestPair) {
+          selectedPickup = bestPair.pickup;
+          selectedDropoff = bestPair.dropoff;
+        } else {
+          hasInvalidSegmentOrder = true;
+        }
+      } else if (matchedPickups.length > 0) {
+        selectedPickup = matchedPickups[0];
+        const validDropoffs = dropoffPoints.filter(
+          (dropoff) =>
+            (dropoff.phutLech ?? 0) >= (selectedPickup?.phutLech ?? 0),
+        );
+        if (validDropoffs.length > 0) {
+          selectedDropoff = validDropoffs[validDropoffs.length - 1];
+        }
+      } else if (matchedDropoffs.length > 0) {
+        selectedDropoff = matchedDropoffs[matchedDropoffs.length - 1];
+        const validPickups = pickupPoints.filter(
+          (pickup) =>
+            (pickup.phutLech ?? 0) <= (selectedDropoff?.phutLech ?? Infinity),
+        );
+        if (validPickups.length > 0) {
+          selectedPickup = validPickups[0];
+        }
+      }
+    }
 
     return {
       pickupPoints:
@@ -308,12 +383,13 @@ function computePickupAndDropoffPoints(
       dropoffPoints:
         dropoffPoints.length > 0 ? dropoffPoints : allStops.slice(-1),
       stops: allStops,
-      pickupPoint: firstPickup?.name ?? trip.tuyenXe?.diemDi ?? '',
-      pickupAddress: firstPickup?.address ?? '',
-      dropoffPoint: lastDropoff?.name ?? trip.tuyenXe?.diemDen ?? '',
-      dropoffAddress: lastDropoff?.address ?? '',
-      firstPickupTimeIso: firstPickup?.thoiGianDuKienIso ?? null,
-      lastDropoffTimeIso: lastDropoff?.thoiGianDuKienIso ?? null,
+      pickupPoint: selectedPickup?.name ?? trip.tuyenXe?.diemDi ?? '',
+      pickupAddress: selectedPickup?.address ?? '',
+      dropoffPoint: selectedDropoff?.name ?? trip.tuyenXe?.diemDen ?? '',
+      dropoffAddress: selectedDropoff?.address ?? '',
+      firstPickupTimeIso: selectedPickup?.thoiGianDuKienIso ?? null,
+      lastDropoffTimeIso: selectedDropoff?.thoiGianDuKienIso ?? null,
+      hasInvalidSegmentOrder,
     };
   }
 
@@ -380,12 +456,11 @@ function computePickupAndDropoffPoints(
   };
 }
 
-function matchesTimeRange(time: Date, timeRange?: string): boolean {
+function matchesMinutesTimeRange(
+  totalMinutes: number,
+  timeRange?: string,
+): boolean {
   if (!timeRange || timeRange === 'all') return true;
-  const hour = time.getUTCHours();
-  const minute = time.getUTCMinutes();
-  const totalMinutes = hour * 60 + minute;
-
   switch (timeRange) {
     case 'early-morning':
       return totalMinutes >= 0 && totalMinutes < 360; // 00:00 - 06:00
@@ -398,6 +473,53 @@ function matchesTimeRange(time: Date, timeRange?: string): boolean {
     default:
       return false;
   }
+}
+
+function matchesTimeRange(time: Date, timeRange?: string): boolean {
+  if (!timeRange || timeRange === 'all') return true;
+  const hour = time.getUTCHours();
+  const minute = time.getUTCMinutes();
+  return matchesMinutesTimeRange(hour * 60 + minute, timeRange);
+}
+
+function matchesIsoTimeRangeInTimeZone(
+  isoString: string,
+  businessTimeZone: string,
+  timeRange?: string,
+): boolean {
+  if (!timeRange || timeRange === 'all') return true;
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return false;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: businessTimeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? '0') % 24;
+  const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+  return matchesMinutesTimeRange(hour * 60 + minute, timeRange);
+}
+
+function hasValidStationSegmentOrder(
+  trip: TripRecord,
+  fromStationId?: number,
+  toStationId?: number,
+): boolean {
+  if (!fromStationId || !toStationId) return true;
+  const customPoints = (trip.diemDonTraChuyenXes ?? []).filter(
+    (p) => p && typeof p.phutLech === 'number',
+  );
+  const pickups = customPoints.filter(
+    (p) => p.loaiDiem === 'DON' && p.diemDonTraId === fromStationId,
+  );
+  const dropoffs = customPoints.filter(
+    (p) => p.loaiDiem === 'TRA' && p.diemDonTraId === toStationId,
+  );
+  if (pickups.length === 0 || dropoffs.length === 0) return true;
+  return pickups.some((pickup) =>
+    dropoffs.some((dropoff) => dropoff.phutLech >= pickup.phutLech),
+  );
 }
 
 function findFare(
@@ -448,6 +570,7 @@ function mapTrip(
   businessTimeZone: string,
   fare?: FareRecord,
   companyRating?: { rating: number | null; reviewsCount: number | null },
+  searchContext?: TripSegmentSearchContext,
 ) {
   let departureTime = combineDeparture(
     trip.ngayKhoiHanh,
@@ -468,6 +591,7 @@ function mapTrip(
     departureTime,
     arrivalTime,
     businessTimeZone,
+    searchContext,
   );
 
   if (stopPoints.firstPickupTimeIso) {
@@ -475,6 +599,20 @@ function mapTrip(
   }
   if (stopPoints.lastDropoffTimeIso) {
     arrivalTime = stopPoints.lastDropoffTimeIso;
+  }
+
+  let durationMinutes: number | null = trip.tuyenXe.thoiGianChayPhut ?? null;
+  if (
+    (stopPoints.firstPickupTimeIso || stopPoints.lastDropoffTimeIso) &&
+    arrivalTime
+  ) {
+    const diffMinutes = Math.round(
+      (new Date(arrivalTime).getTime() - new Date(departureTime).getTime()) /
+        60000,
+    );
+    if (Number.isFinite(diffMinutes) && diffMinutes > 0) {
+      durationMinutes = diffMinutes;
+    }
   }
 
   const ratingData = resolveBusCompanyRating(
@@ -499,7 +637,7 @@ function mapTrip(
       origin: trip.tuyenXe.diemDi,
       destination: trip.tuyenXe.diemDen,
       distance: null,
-      durationMinutes: trip.tuyenXe.thoiGianChayPhut ?? null,
+      durationMinutes,
     },
     departureTime,
     arrivalTime,
@@ -1020,37 +1158,113 @@ export class TripsService {
 
     if (!hasLocationOrStation) {
       if (dto.from || dto.to || dto.busCompanyId || dto.operator) {
-        where.tuyenXe = {};
+        const tuyenXeWhere: Prisma.TuyenXeWhereInput = {};
+        const andConditions: Prisma.ChuyenXeWhereInput[] = [];
+        const canQueryStations =
+          typeof this.prisma.diemDonTra?.findMany === 'function';
+
         if (dto.from) {
-          where.tuyenXe.AND = [
-            {
-              OR: locationSearchTerms(codeToCity(dto.from)!, catalogue).map(
-                (term) => ({
-                  diemDi: { contains: term },
-                }),
-              ),
-            },
-          ];
+          const fromTrimmed = dto.from.trim();
+          const fromLower = fromTrimmed.toLowerCase();
+          const fromMatchedStations =
+            fromTrimmed && canQueryStations
+              ? await this.prisma.diemDonTra.findMany({
+                  where: {
+                    trangThai: 'HOAT_DONG',
+                    tenDiem: { contains: fromTrimmed },
+                  },
+                  select: { diemDonTraId: true, tenDiem: true },
+                })
+              : [];
+          const fromMatchedIds = fromMatchedStations
+            .filter(
+              (s) => !s.tenDiem || s.tenDiem.toLowerCase().includes(fromLower),
+            )
+            .map((s) => s.diemDonTraId);
+          const fromRouteFilter: Prisma.TuyenXeWhereInput = {
+            OR: locationSearchTerms(codeToCity(dto.from)!, catalogue).map(
+              (term) => ({
+                diemDi: { contains: term },
+              }),
+            ),
+          };
+          if (fromMatchedIds.length > 0) {
+            andConditions.push({
+              OR: [
+                { tuyenXe: fromRouteFilter },
+                {
+                  diemDonTraChuyenXes: {
+                    some: {
+                      loaiDiem: 'DON',
+                      diemDonTraId: { in: fromMatchedIds },
+                      diemDonTra: { trangThai: 'HOAT_DONG' },
+                    },
+                  },
+                },
+              ],
+            });
+          } else {
+            tuyenXeWhere.AND = [fromRouteFilter];
+          }
         }
         if (dto.to) {
-          const originFilter = where.tuyenXe.AND as
-            Prisma.TuyenXeWhereInput[] | undefined;
-          where.tuyenXe.AND = [
-            ...(originFilter ?? []),
-            {
-              OR: locationSearchTerms(codeToCity(dto.to)!, catalogue).map(
-                (term) => ({
-                  diemDen: { contains: term },
-                }),
-              ),
-            },
-          ];
+          const toTrimmed = dto.to.trim();
+          const toLower = toTrimmed.toLowerCase();
+          const toMatchedStations =
+            toTrimmed && canQueryStations
+              ? await this.prisma.diemDonTra.findMany({
+                  where: {
+                    trangThai: 'HOAT_DONG',
+                    tenDiem: { contains: toTrimmed },
+                  },
+                  select: { diemDonTraId: true, tenDiem: true },
+                })
+              : [];
+          const toMatchedIds = toMatchedStations
+            .filter(
+              (s) => !s.tenDiem || s.tenDiem.toLowerCase().includes(toLower),
+            )
+            .map((s) => s.diemDonTraId);
+          const toRouteFilter: Prisma.TuyenXeWhereInput = {
+            OR: locationSearchTerms(codeToCity(dto.to)!, catalogue).map(
+              (term) => ({
+                diemDen: { contains: term },
+              }),
+            ),
+          };
+          if (toMatchedIds.length > 0) {
+            andConditions.push({
+              OR: [
+                { tuyenXe: toRouteFilter },
+                {
+                  diemDonTraChuyenXes: {
+                    some: {
+                      loaiDiem: 'TRA',
+                      diemDonTraId: { in: toMatchedIds },
+                      diemDonTra: { trangThai: 'HOAT_DONG' },
+                    },
+                  },
+                },
+              ],
+            });
+          } else {
+            const originFilter = tuyenXeWhere.AND as
+              | Prisma.TuyenXeWhereInput[]
+              | undefined;
+            tuyenXeWhere.AND = [...(originFilter ?? []), toRouteFilter];
+          }
         }
         if (dto.busCompanyId) {
-          where.tuyenXe.nhaXeId = dto.busCompanyId;
+          tuyenXeWhere.nhaXeId = dto.busCompanyId;
         }
         if (dto.operator) {
-          where.tuyenXe.nhaXe = { tenNhaXe: { contains: dto.operator } };
+          tuyenXeWhere.nhaXe = { tenNhaXe: { contains: dto.operator } };
+        }
+        if (Object.keys(tuyenXeWhere).length > 0) {
+          where.tuyenXe = tuyenXeWhere;
+        }
+        if (andConditions.length > 0) {
+          where.AND = andConditions;
         }
       }
     } else {
@@ -1310,14 +1524,37 @@ export class TripsService {
       where,
       include: TRIP_INCLUDE,
     });
-    let chuyenXes = queriedTrips.filter(
-      (trip) =>
-        getTripEarliestDepartureTime(
-          trip,
+    const searchSegmentContext: TripSegmentSearchContext | undefined =
+      dto.fromStationId || dto.toStationId
+        ? {
+            fromStationId: dto.fromStationId,
+            toStationId: dto.toStationId,
+          }
+        : undefined;
+
+    let chuyenXes = queriedTrips.filter((trip) => {
+      if (
+        !hasValidStationSegmentOrder(trip, dto.fromStationId, dto.toStationId)
+      ) {
+        return false;
+      }
+      const earliestDeparture = getTripEarliestDepartureTime(
+        trip,
+        businessTimeZone,
+        dto.fromStationId,
+      );
+      if (earliestDeparture <= now) {
+        return false;
+      }
+      if (dto.fromStationId) {
+        return matchesIsoTimeRangeInTimeZone(
+          earliestDeparture.toISOString(),
           businessTimeZone,
-          dto.fromStationId,
-        ) > now && matchesTimeRange(trip.gioKhoiHanh, dto.timeRange),
-    );
+          dto.timeRange,
+        );
+      }
+      return matchesTimeRange(trip.gioKhoiHanh, dto.timeRange);
+    });
 
     // Tính subAreas nếu khách chọn địa danh MỚI
     let fromSubAreas: SubAreaItem[] | undefined;
@@ -1594,6 +1831,7 @@ export class TripsService {
           businessTimeZone,
           findFare(trip, prices),
           ratingMap.get(trip.tuyenXe.nhaXe.nhaXeId),
+          searchSegmentContext,
         ),
       )
       .filter((trip) => {
@@ -1620,7 +1858,9 @@ export class TripsService {
           return (left.availableSeats - right.availableSeats) * direction;
         }
         return (
-          left.departureTime.localeCompare(right.departureTime) * direction
+          (new Date(left.departureTime).getTime() -
+            new Date(right.departureTime).getTime()) *
+          direction
         );
       });
 

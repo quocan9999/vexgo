@@ -452,11 +452,44 @@ export class AiChatbotService {
     // 1. Kiểm tra sessionToken
     const session = await this.prisma.aiChatSession.findUnique({
       where: { sessionToken },
+      include: {
+        messages: {
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 1,
+          select: { createdAt: true },
+        },
+      },
     });
     if (!session) {
       throw new NotFoundException({
         error: 'SESSION_NOT_FOUND',
         message: 'Không tìm thấy phiên hội thoại AI.',
+      });
+    }
+
+    // Kiểm tra TTL 7 ngày / trạng thái EXPIRED cho cả Guest và Customer
+    const latestMsg = (session as { messages?: Array<{ createdAt: Date }> })
+      .messages?.[0];
+    const activityRef = latestMsg?.createdAt ?? session.updatedAt ?? session.createdAt;
+    const lastActivityTime = activityRef ? new Date(activityRef).getTime() : null;
+    const isExpired =
+      session.status === 'EXPIRED' ||
+      (lastActivityTime !== null &&
+        Number.isFinite(lastActivityTime) &&
+        Date.now() - lastActivityTime > SESSION_INACTIVITY_TTL_MS);
+
+    if (isExpired) {
+      if (session.status !== 'EXPIRED' && typeof this.prisma.aiChatSession.update === 'function') {
+        await this.prisma.aiChatSession
+          .update({
+            where: { id: session.id },
+            data: { status: 'EXPIRED' },
+          })
+          .catch(() => {});
+      }
+      throw new NotFoundException({
+        error: 'SESSION_EXPIRED',
+        message: 'Phiên hội thoại đã hết hạn sau 7 ngày không hoạt động.',
       });
     }
 
@@ -500,6 +533,15 @@ export class AiChatbotService {
     });
 
     if (existingReq) {
+      if (
+        existingReq.taiKhoanId !== undefined &&
+        existingReq.taiKhoanId !== principal.taiKhoanId
+      ) {
+        throw new ForbiddenException({
+          error: 'ACCESS_DENIED',
+          message: 'Bạn không có quyền truy cập yêu cầu này.',
+        });
+      }
       if (existingReq.payloadHash !== payloadHash) {
         throw new ConflictException({
           error: 'IDEMPOTENCY_PAYLOAD_MISMATCH',
@@ -674,6 +716,33 @@ export class AiChatbotService {
       }
       throw error;
     }
+  }
+
+  /**
+   * Kiểm thử trợ lý ảo AI & RAG Debugger dành cho Quản trị viên (chế độ Sandbox không lưu DB)
+   */
+  async testAdminChat(
+    dto: SendMessageDto,
+    principal: AuthPrincipal,
+  ): Promise<ChatbotResponse> {
+    const isSuperAdmin = principal.roles.includes('SUPER_ADMIN');
+    if (!isSuperAdmin && principal.nhaXeId == null) {
+      throw new ForbiddenException({
+        error: 'TENANT_SCOPE_REQUIRED',
+        message: 'Tài khoản quản trị nhà xe chưa được gắn phạm vi nhà xe hợp lệ.',
+      });
+    }
+
+    const scopedNhaXeId = isSuperAdmin
+      ? dto.nhaXeId
+      : (principal.nhaXeId ?? undefined);
+
+    return this.orchestrator.processUserMessage({
+      message: dto.message,
+      sessionToken: dto.sessionToken,
+      nhaXeId: scopedNhaXeId,
+      sandbox: true,
+    });
   }
 
   /**

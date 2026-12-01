@@ -35,12 +35,12 @@ export function HomePage({
   );
 
   const [activeSearchTab, setActiveSearchTab] = useState<'BUY' | 'RENT'>('BUY');
-  const [selectedProvince, setSelectedProvince] = useState(
-    homeSearchState.selectedProvince,
-  );
-  const [selectedDistrict, setSelectedDistrict] = useState(
-    homeSearchState.selectedDistrict,
-  );
+  const [fromEndpoint, setFromEndpoint] = useState(homeSearchState.originEndpoint);
+  const [toEndpoint, setToEndpoint] = useState(homeSearchState.destinationEndpoint);
+  const selectedProvince = fromEndpoint.label;
+  const selectedDistrict = toEndpoint.label;
+  const setSelectedProvince = (label: string) => setFromEndpoint({ label });
+  const setSelectedDistrict = (label: string) => setToEndpoint({ label });
   const [selectedType, setSelectedType] = useState('');
   const [selectedPrice, setSelectedPrice] = useState(
     homeSearchState.selectedPrice,
@@ -51,8 +51,8 @@ export function HomePage({
 
   useEffect(() => {
     let scrollTimer: NodeJS.Timeout | null = null;
-    setSelectedProvince(homeSearchState.selectedProvince);
-    setSelectedDistrict(homeSearchState.selectedDistrict);
+    setFromEndpoint(homeSearchState.originEndpoint);
+    setToEndpoint(homeSearchState.destinationEndpoint);
     setSelectedPrice(homeSearchState.selectedPrice);
     setTripType(homeSearchState.tripType);
     setReturnDate(homeSearchState.returnDate);
@@ -72,6 +72,10 @@ export function HomePage({
   }, [
     homeSearchState.selectedProvince,
     homeSearchState.selectedDistrict,
+    homeSearchState.originEndpoint.locationId,
+    homeSearchState.originEndpoint.stationId,
+    homeSearchState.destinationEndpoint.locationId,
+    homeSearchState.destinationEndpoint.stationId,
     homeSearchState.selectedPrice,
     homeSearchState.tripType,
     homeSearchState.returnDate,
@@ -82,6 +86,10 @@ export function HomePage({
   return (
     <div className="flex min-h-screen flex-col bg-[#F8FAFC]">
       <HeroSection
+        fromEndpoint={fromEndpoint}
+        setFromEndpoint={setFromEndpoint}
+        toEndpoint={toEndpoint}
+        setToEndpoint={setToEndpoint}
         activeSearchTab={activeSearchTab}
         setActiveSearchTab={setActiveSearchTab}
         selectedProvince={selectedProvince}
@@ -96,13 +104,25 @@ export function HomePage({
         setTripType={setTripType}
         returnDate={returnDate}
         setReturnDate={setReturnDate}
-        onSearch={({ tripType, departureDate, returnDate }) => {
+        onSearch={({
+          tripType,
+          departureDate,
+          returnDate,
+          fromLocationId,
+          toLocationId,
+          fromStationId,
+          toStationId,
+        }) => {
           const query = buildHomeSearchQuery({
             tripType,
             origin: selectedProvince,
             destination: selectedDistrict,
             departureDate,
             returnDate,
+            fromLocationId,
+            toLocationId,
+            fromStationId,
+            toStationId,
           });
           router.push(`/?${query}`, { scroll: false });
 
