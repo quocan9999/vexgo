@@ -44,7 +44,10 @@ export function LabeledSelectFilter({
         <Select
           value={value}
           onValueChange={(next) => {
-            if (next !== null) onChange(String(next));
+            if (next === null) return;
+            const normalized = String(next);
+            if (normalized === value) return;
+            onChange(normalized);
           }}
         >
           <SelectTrigger

@@ -133,19 +133,89 @@ function convertMarkdownTablesToText(text: string): string {
   return result.join('\n');
 }
 
+function isSafeChatHref(href: string): boolean {
+  const trimmed = href.trim();
+  if (trimmed.startsWith('/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function renderInlineMarkdown(text: string): React.ReactNode {
+  const tokenPattern = /(\*\*[^*]+\*\*|\*[^*\n]+\*|`[^`\n]+`|\[[^\]\n]+\]\([^)\n]+\))/g;
+  const parts = text.split(tokenPattern);
+
+  return parts.map((part, idx) => {
+    if (!part) return null;
+
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} className="font-semibold text-slate-900">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+
+    if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+      return (
+        <em key={idx} className="italic text-slate-800">
+          {part.slice(1, -1)}
+        </em>
+      );
+    }
+
+    if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+      return (
+        <code
+          key={idx}
+          className="rounded bg-emerald-50 border border-emerald-200/80 px-1.5 py-0.5 font-mono text-[12px] font-semibold text-emerald-800"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+
+    if (part.startsWith('[') && part.endsWith(')')) {
+      const match = /^\[([^\]\n]+)\]\(([^)\n]+)\)$/.exec(part);
+      if (match) {
+        const [, label, rawUrl] = match;
+        if (isSafeChatHref(rawUrl)) {
+          return (
+            <a
+              key={idx}
+              href={rawUrl.trim()}
+              target={rawUrl.trim().startsWith('/') ? undefined : '_blank'}
+              rel={rawUrl.trim().startsWith('/') ? undefined : 'noopener noreferrer'}
+              className="font-medium text-emerald-700 underline underline-offset-2 hover:text-emerald-800"
+            >
+              {label}
+            </a>
+          );
+        }
+        return <React.Fragment key={idx}>{label}</React.Fragment>;
+      }
+    }
+
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
 function FormattedMessageText({ content, isUser }: { content: string; isUser: boolean }) {
   if (isUser) {
     return <span className="whitespace-pre-wrap">{content}</span>;
   }
 
-  // Chuyển đổi bảng Markdown sang văn bản gạch đầu dòng rõ ràng
+  // Chuyển đổi bảng Markdown sang văn bản gạch đầu dòng rõ ràng trong khung chat hẹp
   const textWithoutTables = convertMarkdownTablesToText(content);
 
   // Loại bỏ triệt để mọi mã tài liệu kỹ thuật, thẻ [DOC-...], 【DOC-...】 hoặc (Nguồn: ...)
   const cleaned = textWithoutTables
     .replace(/[【\[]\s*DOC-[A-Z0-9_-]+\s*[】\]]/gi, '')
     .replace(/【[^】]*】/g, '')
-    .replace(/\(\s*Nguồn:[^)]*\)/gi, '')
+    .replace(/\(\s*(?:Nguồn|Source):[^)]*\)/gi, '')
     .trim();
 
   const lines = cleaned.split('\n');
@@ -158,35 +228,75 @@ function FormattedMessageText({ content, isUser }: { content: string; isUser: bo
           return <div key={idx} className="h-1.5" />;
         }
 
-        // Xử lý dòng gạch đầu dòng (- hoặc * )
-        const isBullet = trimmed.startsWith('- ') || trimmed.startsWith('* ');
-        const textContent = isBullet ? trimmed.slice(2) : line;
+        // Đường phân cách ngang --- / *** / ___
+        if (/^(\*{3,}|-{3,}|_{3,})$/.test(trimmed)) {
+          return <hr key={idx} className="my-2 border-slate-200/80" />;
+        }
 
-        // Parse định dạng in đậm **text**
-        const parts = textContent.split(/(\*\*[^*]+\*\*)/g);
-
-        const renderedLine = parts.map((part, pIdx) => {
-          if (part.startsWith('**') && part.endsWith('**')) {
-            const boldText = part.slice(2, -2);
+        // Tiêu đề Markdown (# -> ####) hiển thị gọn gàng không lộ ký tự '#'
+        const headingMatch = /^(#{1,4})\s+(.+)$/.exec(trimmed);
+        if (headingMatch) {
+          const level = headingMatch[1].length;
+          const headingText = headingMatch[2].trim();
+          if (level <= 2) {
             return (
-              <strong key={pIdx} className="font-semibold text-slate-900">
-                {boldText}
-              </strong>
+              <div
+                key={idx}
+                className="pt-1 text-[13.5px] font-bold text-slate-900 leading-snug"
+              >
+                {renderInlineMarkdown(headingText)}
+              </div>
             );
           }
-          return <React.Fragment key={pIdx}>{part}</React.Fragment>;
-        });
-
-        if (isBullet) {
           return (
-            <div key={idx} className="flex items-start gap-1.5 pl-0.5">
-              <span className="text-emerald-600 font-bold mt-0.5 select-none text-[10px]">•</span>
-              <div className="flex-1">{renderedLine}</div>
+            <div
+              key={idx}
+              className="mt-1 border-l-2 border-emerald-500 pl-2 text-[13px] font-semibold text-emerald-800 leading-snug"
+            >
+              {renderInlineMarkdown(headingText)}
             </div>
           );
         }
 
-        return <div key={idx}>{renderedLine}</div>;
+        // Trích dẫn khối (> note)
+        if (trimmed.startsWith('>')) {
+          const quoteBody = trimmed.replace(/^>\s?/, '');
+          return (
+            <div
+              key={idx}
+              className="rounded-r border-l-2 border-emerald-400 bg-emerald-50/50 pl-2.5 pr-2 py-1 text-[12.5px] italic text-slate-700"
+            >
+              {renderInlineMarkdown(quoteBody)}
+            </div>
+          );
+        }
+
+        // Danh sách gạch đầu dòng (- hoặc * )
+        if (trimmed.startsWith('- ') || trimmed.startsWith('* ')) {
+          const bulletText = trimmed.slice(2);
+          return (
+            <div key={idx} className="flex items-start gap-1.5 pl-0.5">
+              <span className="text-emerald-600 font-bold mt-0.5 select-none text-[10px]">•</span>
+              <div className="flex-1">{renderInlineMarkdown(bulletText)}</div>
+            </div>
+          );
+        }
+
+        // Danh sách đánh số (1., 2., ...)
+        const orderedMatch = /^(\d+)\.\s+(.+)$/.exec(trimmed);
+        if (orderedMatch) {
+          const [, numberLabel, itemText] = orderedMatch;
+          return (
+            <div key={idx} className="flex items-start gap-1.5 pl-0.5">
+              <span className="min-w-[1.15rem] font-semibold text-emerald-700 select-none">
+                {numberLabel}.
+              </span>
+              <div className="flex-1">{renderInlineMarkdown(itemText)}</div>
+            </div>
+          );
+        }
+
+        return <div key={idx}>{renderInlineMarkdown(line)}</div>;
       })}
     </div>
   );
@@ -289,7 +399,7 @@ const WIDGET_FALLBACK: Record<string, string> = {
 };
 
 function useSafeWidgetTranslations() {
-  const getFallback = (key: string, values?: Record<string, unknown>) => {
+  const getFallback = (key: string, values?: Record<string, string | number | Date>) => {
     let text = WIDGET_FALLBACK[key] || key;
     if (values) {
       for (const [k, v] of Object.entries(values)) {
@@ -783,7 +893,10 @@ const AccountSupportWidget: React.FC<{ accountKey: string }> = ({ accountKey }) 
                         : 'bg-white border border-slate-200/80 text-slate-800 rounded-tl-xs'
                     }`}
                   >
-                    <FormattedMessageText content={msg.text} isUser={msg.sender === 'user'} />
+                    <FormattedMessageText
+                      content={msg.id === 'welcome' ? t('aiWelcomeMessage') : msg.text}
+                      isUser={msg.sender === 'user'}
+                    />
                   </div>
 
                   {/* 1. HIỂN THỊ DANH SÁCH CHUYẾN XE KHÚ HỒI HOẶC 1 CHIỀU */}

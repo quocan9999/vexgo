@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { getFarePrices } from '../services/fare-price-service';
 import type {
   FarePriceEffectiveState,
@@ -20,9 +21,13 @@ export function useFarePrices() {
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const { searchInput, search, setSearchInput, resetSearch } =
+    useDebouncedSearch(() => {
+      setLoading(true);
+      setError(null);
+      setPage(1);
+    });
   const [sortBy, setSortBy] = useState<FarePriceSortKey>('validFrom');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [routeId, setRouteId] = useState('');
@@ -43,14 +48,6 @@ export function useFarePrices() {
     effectiveState,
   ]);
   const farePricePage = result?.key === requestKey ? result.page : null;
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setSearch(searchInput.trim());
-      setPage(1);
-    }, searchInput.trim() ? 300 : 0);
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -111,20 +108,21 @@ export function useFarePrices() {
   ]);
 
   function updateSearch(value: string) {
-    setLoading(value.trim() !== search);
     setError(null);
     setSearchInput(value);
   }
 
   function changePage(nextPage: number) {
-    if (nextPage === page) return;
+    if (!Number.isSafeInteger(nextPage) || nextPage < 1 || nextPage === page) {
+      return;
+    }
     setLoading(true);
     setError(null);
     setPage(nextPage);
   }
 
   function updateRoute(value: string) {
-    if (value === routeId) return;
+    if (value === routeId && page === 1) return;
     setLoading(true);
     setError(null);
     setPage(1);
@@ -132,7 +130,7 @@ export function useFarePrices() {
   }
 
   function updateVehicleType(value: string) {
-    if (value === vehicleTypeId) return;
+    if (value === vehicleTypeId && page === 1) return;
     setLoading(true);
     setError(null);
     setPage(1);
@@ -140,28 +138,28 @@ export function useFarePrices() {
   }
 
   function updateStatus(value: string) {
-    if (value === status) return;
+    const nextStatus: FarePriceStatus | '' =
+      value === 'HOAT_DONG' || value === 'TAM_NGUNG' ? value : '';
+    if (nextStatus === status && page === 1) return;
     setLoading(true);
     setError(null);
     setPage(1);
-    setStatus(
-      value === 'HOAT_DONG' || value === 'TAM_NGUNG' ? value : '',
-    );
+    setStatus(nextStatus);
   }
 
   function updateEffectiveState(value: string) {
-    if (value === effectiveState) return;
+    const nextState: FarePriceEffectiveState | '' =
+      value === 'CHUA_HIEU_LUC' ||
+      value === 'DANG_HIEU_LUC' ||
+      value === 'HET_HIEU_LUC' ||
+      value === 'TAM_NGUNG'
+        ? value
+        : '';
+    if (nextState === effectiveState && page === 1) return;
     setLoading(true);
     setError(null);
     setPage(1);
-    setEffectiveState(
-      value === 'CHUA_HIEU_LUC' ||
-        value === 'DANG_HIEU_LUC' ||
-        value === 'HET_HIEU_LUC' ||
-        value === 'TAM_NGUNG'
-        ? value
-        : '',
-    );
+    setEffectiveState(nextState);
   }
 
   function sortFarePrices(key: FarePriceSortKey) {
@@ -177,11 +175,18 @@ export function useFarePrices() {
   }
 
   function resetFilters() {
-    setLoading(true);
+    const hasFetchDepChange =
+      page !== 1 ||
+      search !== '' ||
+      routeId !== '' ||
+      vehicleTypeId !== '' ||
+      status !== '' ||
+      effectiveState !== '';
     setError(null);
+    resetSearch();
+    if (!hasFetchDepChange) return;
+    setLoading(true);
     setPage(1);
-    setSearchInput('');
-    setSearch('');
     setRouteId('');
     setVehicleTypeId('');
     setStatus('');

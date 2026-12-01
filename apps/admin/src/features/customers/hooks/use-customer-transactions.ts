@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { getCustomerTransactions } from '../services/customer-service';
 import type { CustomerTransactionsResponse } from '../types/customer';
 
@@ -15,9 +16,12 @@ export function useCustomerTransactions(customerId: number) {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(isValidId);
   const [refreshing, setRefreshing] = useState(false);
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const { searchInput, search, setSearchInput } = useDebouncedSearch(() => {
+    setLoading(true);
+    setError(null);
+    setPage(1);
+  });
   const [sortBy, setSortBy] = useState<'createdDate' | 'totalAmount'>('createdDate');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
   const [refreshCount, setRefreshCount] = useState(0);
@@ -30,17 +34,6 @@ export function useCustomerTransactions(customerId: number) {
     sortDirection,
   ]);
   const transactionsPage = result?.key === requestKey ? result.page : null;
-
-  useEffect(() => {
-    const timer = window.setTimeout(
-      () => {
-        setSearch(searchInput.trim());
-        setPage(1);
-      },
-      searchInput.trim() ? 300 : 0,
-    );
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
 
   useEffect(() => {
     if (!isValidId) {
@@ -126,13 +119,12 @@ export function useCustomerTransactions(customerId: number) {
     error,
     searchInput,
     setSearchInput: (value: string) => {
-      setSearchInput(value);
-      setLoading(value.trim() !== search);
       setError(null);
+      setSearchInput(value);
     },
     page,
     setPage: (value: number) => {
-      if (value === page) return;
+      if (!Number.isSafeInteger(value) || value < 1 || value === page) return;
       setLoading(true);
       setError(null);
       setPage(value);

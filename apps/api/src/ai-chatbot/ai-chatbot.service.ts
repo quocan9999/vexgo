@@ -719,6 +719,33 @@ export class AiChatbotService {
   }
 
   /**
+   * Kiểm thử trợ lý ảo AI & RAG Debugger dành cho Quản trị viên (chế độ Sandbox không lưu DB)
+   */
+  async testAdminChat(
+    dto: SendMessageDto,
+    principal: AuthPrincipal,
+  ): Promise<ChatbotResponse> {
+    const isSuperAdmin = principal.roles.includes('SUPER_ADMIN');
+    if (!isSuperAdmin && principal.nhaXeId == null) {
+      throw new ForbiddenException({
+        error: 'TENANT_SCOPE_REQUIRED',
+        message: 'Tài khoản quản trị nhà xe chưa được gắn phạm vi nhà xe hợp lệ.',
+      });
+    }
+
+    const scopedNhaXeId = isSuperAdmin
+      ? dto.nhaXeId
+      : (principal.nhaXeId ?? undefined);
+
+    return this.orchestrator.processUserMessage({
+      message: dto.message,
+      sessionToken: dto.sessionToken,
+      nhaXeId: scopedNhaXeId,
+      sandbox: true,
+    });
+  }
+
+  /**
    * Lấy danh sách câu hỏi gợi ý nhanh mặc định
    */
   getSuggestions(): DefaultSuggestion[] {

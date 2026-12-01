@@ -1,10 +1,11 @@
 'use client';
 
 import { useState } from 'react';
+import Link from 'next/link';
 import { Plus, Bot, Sliders } from 'lucide-react';
+import { useTranslations } from 'next-intl';
 import { AdminPageHeader } from '@/components/admin/admin-page-header';
 import {
-  ResourceCreateAction,
   ResourcePagination,
   ResourceRefreshAction,
   ResourceState,
@@ -27,25 +28,12 @@ import {
   type AiKnowledgeScope,
 } from '../types/ai-knowledge';
 import { AiKnowledgeDeleteDialog } from './ai-knowledge-delete-dialog';
-import { AiKnowledgeDetailDialog } from './ai-knowledge-detail-dialog';
-import { AiKnowledgeFormDialog } from './ai-knowledge-form-dialog';
 import { AiKnowledgeTable } from './ai-knowledge-table';
 import { AiKnowledgeTestDialog } from './ai-knowledge-test-dialog';
 import { AiSettingsDialog } from './ai-settings-dialog';
 
-const TENANT_SCOPE_FILTER_OPTIONS = [
-  { value: '', label: 'Tất cả nguồn tài liệu' },
-  { value: 'GLOBAL', label: 'Toàn hệ thống (Super Admin)' },
-  { value: 'TENANT', label: 'Của nhà xe này' },
-];
-
-const STATUS_FILTER_OPTIONS = [
-  { value: '', label: 'Tất cả trạng thái' },
-  { value: 'true', label: 'Đang áp dụng' },
-  { value: 'false', label: 'Tạm ngưng' },
-];
-
 export function AiKnowledgeManagement() {
+  const t = useTranslations('aiKnowledge');
   const authState = useAdminSession();
   const isTenantScope =
     authState.status === 'authenticated' &&
@@ -68,54 +56,45 @@ export function AiKnowledgeManagement() {
     refresh,
     handleToggleStatus,
     handleDelete,
-    handleCreate,
-    handleUpdate,
   } = useAiKnowledge({ isTenantScope });
 
-  const [formOpen, setFormOpen] = useState(false);
   const [selectedDoc, setSelectedDoc] = useState<AiKnowledgeDocumentItem | null>(null);
-  const [detailOpen, setDetailOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [testDialogOpen, setTestDialogOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-
-  const handleOpenCreate = () => {
-    setSelectedDoc(null);
-    setFormOpen(true);
-  };
-
-  const handleOpenEdit = (doc: AiKnowledgeDocumentItem) => {
-    setSelectedDoc(doc);
-    setFormOpen(true);
-  };
-
-  const handleOpenDetail = (doc: AiKnowledgeDocumentItem) => {
-    setSelectedDoc(doc);
-    setDetailOpen(true);
-  };
 
   const handleOpenDelete = (doc: AiKnowledgeDocumentItem) => {
     setSelectedDoc(doc);
     setDeleteOpen(true);
   };
 
-  const categoryFilterOptions = [
-    { value: '', label: 'Tất cả danh mục' },
-    ...KNOWLEDGE_CATEGORY_OPTIONS,
+  const categoryFilterOptions = KNOWLEDGE_CATEGORY_OPTIONS.map((opt) => ({
+    value: opt.value,
+    label: t(`categories.${opt.value}`),
+  }));
+
+  const tenantScopeFilterOptions = [
+    { value: 'GLOBAL', label: t('scopes.GLOBAL') },
+    { value: 'TENANT', label: t('scopes.TENANT') },
+  ];
+
+  const statusFilterOptions = [
+    { value: 'true', label: t('management.statusActive') },
+    { value: 'false', label: t('management.statusInactive') },
   ];
 
   return (
     <SuperAdminLayout
       activeSection="ai-knowledge"
-      breadcrumbs={[{ label: 'Tri thức AI (RAG)' }]}
+      breadcrumbs={[{ label: t('management.breadcrumb') }]}
     >
-      <div className="flex flex-col gap-5 p-4 sm:p-6 max-w-7xl mx-auto w-full">
+      <div className="admin-page-content admin-ui space-y-6">
         {/* Header trang */}
         <AdminPageHeader
-          title="Quản lý Tri thức AI (RAG Knowledge Base)"
+          title={t('management.pageTitle')}
           titleId="ai-knowledge-page-title"
           actions={
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {!isTenantScope && (
                 <Button
                   variant="outline"
@@ -124,7 +103,7 @@ export function AiKnowledgeManagement() {
                   onClick={() => setSettingsOpen(true)}
                 >
                   <Sliders className="size-4 text-primary" />
-                  Cấu hình AI
+                  {t('management.settingsBtn')}
                 </Button>
               )}
               <Button
@@ -134,77 +113,86 @@ export function AiKnowledgeManagement() {
                 onClick={() => setTestDialogOpen(true)}
               >
                 <Bot className="size-4 text-primary" />
-                Kiểm thử RAG
+                {t('management.testRagBtn')}
               </Button>
               <ResourceRefreshAction loading={loading} onClick={refresh} />
-              <ResourceCreateAction
-                label="Thêm quy chế mới"
-                onClick={handleOpenCreate}
-              />
+              <Button
+                nativeButton={false}
+                render={<Link href="/ai-knowledge/create" />}
+              >
+                <Plus aria-hidden />
+                {t('management.createBtn')}
+              </Button>
             </div>
           }
         />
 
         {/* Thanh công cụ Tìm kiếm & Bộ lọc */}
-        <Card className="p-4 border-border/80 shadow-xs">
+        <Card className="gap-0 py-0 overflow-hidden border border-border/80 shadow-xs">
           <FilterToolbar>
             <SearchInput
-              label="Tìm kiếm"
+              label={t('management.searchLabel')}
               value={searchInput}
               onChange={setSearchInput}
-              placeholder="Tìm theo tiêu đề hoặc mã quy chế..."
-              className="max-w-xs"
+              placeholder={t('management.searchPlaceholder')}
             />
             <SelectFilter
-              label="DANH MỤC"
+              label={t('management.categoryFilterLabel')}
+              allLabel={t('management.allCategories')}
               value={category}
               onChange={setCategory}
               options={categoryFilterOptions}
             />
             {isTenantScope && (
               <SelectFilter
-                label="NGUỒN TÀI LIỆU"
+                label={t('management.scopeFilterLabel')}
+                allLabel={t('management.allScopes')}
                 value={scope}
                 onChange={(val) => setScope(val as AiKnowledgeScope | '')}
-                options={TENANT_SCOPE_FILTER_OPTIONS}
+                options={tenantScopeFilterOptions}
               />
             )}
             <SelectFilter
-              label="TRẠNG THÁI"
+              label={t('management.statusFilterLabel')}
+              allLabel={t('management.allStatuses')}
               value={isActive}
               onChange={(val) => setIsActive(val as '' | 'true' | 'false')}
-              options={STATUS_FILTER_OPTIONS}
+              options={statusFilterOptions}
             />
           </FilterToolbar>
         </Card>
 
         {/* Bảng dữ liệu và các trạng thái */}
         {loading ? (
-          <ResourceTableSkeleton resourceLabel="tài liệu quy chế AI" />
+          <ResourceTableSkeleton resourceLabel={t('management.loadingResource')} />
         ) : error ? (
           <ResourceState error>
-            <p className="font-semibold text-rose-700">Lỗi tải dữ liệu tri thức</p>
+            <p className="font-semibold text-rose-700">{t('management.errorTitle')}</p>
             <p className="text-xs text-muted-foreground">{error}</p>
             <div className="pt-2">
               <Button variant="outline" size="sm" onClick={refresh}>
-                Thử lại
+                {t('management.retryBtn')}
               </Button>
             </div>
           </ResourceState>
         ) : documents.length === 0 ? (
           <ResourceState>
             <p className="font-semibold text-foreground">
-              Không tìm thấy tài liệu tri thức nào
+              {t('management.emptyTitle')}
             </p>
             <p className="text-xs text-muted-foreground">
               {searchInput || category || scope || isActive
-                ? 'Không có quy chế nào khớp với bộ lọc hiện tại. Vui lòng thử xóa bớt tiêu chí lọc.'
-                : 'Kho tri thức AI hiện đang trống. Hãy thêm tài liệu quy chuẩn đầu tiên để trợ lý ảo AI bắt đầu học.'}
+                ? t('management.emptyFilteredDesc')
+                : t('management.emptyInitialDesc')}
             </p>
             <div className="pt-2">
-              <Button size="sm" onClick={handleOpenCreate}>
-                <Plus className="size-4 mr-1.5" />
-                Thêm tài liệu ngay
+              <Button
+                nativeButton={false}
+                render={<Link href="/ai-knowledge/create" />}
+                size="sm"
+              >
+                <Plus className="size-4 mr-1.5" aria-hidden />
+                {t('management.addFirstBtn')}
               </Button>
             </div>
           </ResourceState>
@@ -212,8 +200,6 @@ export function AiKnowledgeManagement() {
           <div className="flex flex-col gap-4">
             <AiKnowledgeTable
               documents={documents}
-              onViewDetail={handleOpenDetail}
-              onEdit={handleOpenEdit}
               onToggleStatus={handleToggleStatus}
               onDelete={handleOpenDelete}
               isTenantScope={isTenantScope}
@@ -226,28 +212,11 @@ export function AiKnowledgeManagement() {
               onPageChange={setPage}
               totalItems={meta.totalItems}
               pageSize={meta.pageSize}
-              summaryLabel="tài liệu quy chế"
+              summaryLabel={t('management.paginationSummary')}
               disabled={loading}
             />
           </div>
         )}
-
-        {/* Dialog thêm / sửa quy chế */}
-        <AiKnowledgeFormDialog
-          open={formOpen}
-          onOpenChange={setFormOpen}
-          document={selectedDoc}
-          onSubmitCreate={handleCreate}
-          onSubmitUpdate={handleUpdate}
-          isTenantScope={isTenantScope}
-        />
-
-        {/* Drawer xem chi tiết & đối soát Chunks */}
-        <AiKnowledgeDetailDialog
-          open={detailOpen}
-          onOpenChange={setDetailOpen}
-          document={selectedDoc}
-        />
 
         {/* Dialog xác nhận xóa */}
         <AiKnowledgeDeleteDialog

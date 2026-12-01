@@ -159,4 +159,41 @@ describe('AI Knowledge route guard and access control', () => {
     expect(screen.getByText('Nội dung Tri thức AI')).toBeTruthy();
     expect(replace).not.toHaveBeenCalled();
   });
+
+  it('allows nested sub-routes (/ai-knowledge/create, /ai-knowledge/12, /ai-knowledge/12/edit) for NHA_XE_ADMIN', () => {
+    setTenantSession([], ['NHA_XE_ADMIN']);
+
+    for (const nestedPath of [
+      '/ai-knowledge/create',
+      '/ai-knowledge/12',
+      '/ai-knowledge/12/edit',
+    ]) {
+      state.pathname = nestedPath;
+      render(
+        <AdminSessionGuard>
+          <p>{`Route ${nestedPath}`}</p>
+        </AdminSessionGuard>,
+      );
+      expect(screen.getByText(`Route ${nestedPath}`)).toBeTruthy();
+      expect(replace).not.toHaveBeenCalled();
+      cleanup();
+    }
+  });
+
+  it('redirects nested /ai-knowledge/create for support-only staff even with chat permissions', async () => {
+    setTenantSession(
+      ['vehicle:read', 'chat:read', 'chat:manage'],
+      ['NHAN_VIEN_CSKH'],
+    );
+    state.pathname = '/ai-knowledge/create';
+
+    render(
+      <AdminSessionGuard>
+        <p>Tạo quy chế</p>
+      </AdminSessionGuard>,
+    );
+
+    expect(screen.queryByText('Tạo quy chế')).toBeNull();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/vehicles'));
+  });
 });

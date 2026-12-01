@@ -10,7 +10,11 @@ import {
   type PaginatedAdminAccounts,
 } from '../types/admin-account';
 import { getAdminAccounts } from '../services/admin-account-service';
-import type { DateRangeValue } from '@/components/data-filters/data-filters';
+import {
+  isSameDateRange,
+  type DateRangeValue,
+} from '@/components/data-filters/data-filters';
+import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import {
   TENANT_RBAC_ROLE_NAMES,
   type TenantRbacRoleName,
@@ -24,9 +28,12 @@ export function useAdminAccounts() {
   );
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const { searchInput, search, setSearchInput } = useDebouncedSearch(() => {
+    setLoading(true);
+    setError(null);
+    setPage(1);
+  });
   const [sortBy, setSortBy] = useState<AdminAccountSortKey>('createdAt');
   const [sortDirection, setSortDirection] =
     useState<AdminAccountSortDirection>('desc');
@@ -37,16 +44,8 @@ export function useAdminAccounts() {
     useState<DateRangeValue | null>(null);
   const [refreshCount, setRefreshCount] = useState(0);
 
-  useEffect(() => {
-    const timer = window.setTimeout(
-      () => {
-        setSearch(searchInput.trim());
-        setPage(1);
-      },
-      searchInput.trim() ? 300 : 0,
-    );
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
+  const createdFrom = createdDateRange?.from;
+  const createdTo = createdDateRange?.to;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -60,10 +59,10 @@ export function useAdminAccounts() {
       ...(status ? { status } : {}),
       ...(busCompanyId !== undefined ? { busCompanyId } : {}),
       ...(roleName ? { roleName } : {}),
-      ...(createdDateRange
+      ...(createdFrom || createdTo
         ? {
-            createdFrom: createdDateRange.from,
-            createdTo: createdDateRange.to,
+            createdFrom,
+            createdTo,
           }
         : {}),
     };
@@ -91,7 +90,8 @@ export function useAdminAccounts() {
     };
   }, [
     busCompanyId,
-    createdDateRange,
+    createdFrom,
+    createdTo,
     page,
     refreshCount,
     roleName,
@@ -102,55 +102,60 @@ export function useAdminAccounts() {
   ]);
 
   function updateSearch(value: string) {
-    setLoading(true);
     setError(null);
     setSearchInput(value);
   }
 
   function changePage(nextPage: number) {
-    if (!Number.isSafeInteger(nextPage) || nextPage < 1) return;
+    if (!Number.isSafeInteger(nextPage) || nextPage < 1 || nextPage === page) {
+      return;
+    }
     setLoading(true);
     setError(null);
     setPage(nextPage);
   }
 
   function updateStatus(value: string) {
+    const nextStatus = ADMIN_ACCOUNT_STATUSES.includes(
+      value as AdminAccountStatus,
+    )
+      ? (value as AdminAccountStatus)
+      : '';
+    if (nextStatus === status && page === 1) return;
     setLoading(true);
     setError(null);
     setPage(1);
-    setStatus(
-      ADMIN_ACCOUNT_STATUSES.includes(value as AdminAccountStatus)
-        ? (value as AdminAccountStatus)
-        : '',
-    );
+    setStatus(nextStatus);
   }
 
   function updateBusCompany(value: string) {
     const nextBusCompanyId = /^\d+$/.test(value) ? Number(value) : undefined;
+    const resolvedBusCompanyId =
+      nextBusCompanyId !== undefined &&
+      Number.isSafeInteger(nextBusCompanyId) &&
+      nextBusCompanyId > 0
+        ? nextBusCompanyId
+        : undefined;
+    if (resolvedBusCompanyId === busCompanyId && page === 1) return;
     setLoading(true);
     setError(null);
     setPage(1);
-    setBusCompanyId(
-      nextBusCompanyId !== undefined &&
-        Number.isSafeInteger(nextBusCompanyId) &&
-        nextBusCompanyId > 0
-        ? nextBusCompanyId
-        : undefined,
-    );
+    setBusCompanyId(resolvedBusCompanyId);
   }
 
   function updateRole(value: string) {
+    const nextRole = TENANT_RBAC_ROLE_NAMES.includes(value as TenantRbacRoleName)
+      ? (value as TenantRbacRoleName)
+      : '';
+    if (nextRole === roleName && page === 1) return;
     setLoading(true);
     setError(null);
     setPage(1);
-    setRoleName(
-      TENANT_RBAC_ROLE_NAMES.includes(value as TenantRbacRoleName)
-        ? (value as TenantRbacRoleName)
-        : '',
-    );
+    setRoleName(nextRole);
   }
 
   function updateCreatedDateRange(value: DateRangeValue | null) {
+    if (isSameDateRange(value, createdDateRange) && page === 1) return;
     setLoading(true);
     setError(null);
     setPage(1);

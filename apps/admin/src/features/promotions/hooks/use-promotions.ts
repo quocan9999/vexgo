@@ -1,7 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { DateRangeValue } from '@/components/data-filters/data-filters';
+import {
+  isSameDateRange,
+  type DateRangeValue,
+} from '@/components/data-filters/data-filters';
+import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { getPromotions } from '../services/promotion-service';
 import type {
   PaginatedPromotions,
@@ -17,25 +21,21 @@ export function usePromotions() {
   const [result, setResult] = useState<{ key: string; page: PaginatedPromotions } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const { searchInput, search, setSearchInput, resetSearch } =
+    useDebouncedSearch(() => {
+      setLoading(true);
+      setError(null);
+      setPage(1);
+    });
   const [status, setStatus] = useState<PromotionStatus | ''>('');
   const [dateRange, setDateRange] = useState<DateRangeValue | null>(null);
-  const [page, setPage] = useState(1);
   const [sortBy, setSortBy] = useState<PromotionSortKey>('createdAt');
   const [sortDirection, setSortDirection] = useState<SortDirection>('desc');
   const [refreshCount, setRefreshCount] = useState(0);
 
   const requestKey = JSON.stringify([page, search, status, dateRange, sortBy, sortDirection]);
   const promotionPage = result?.key === requestKey ? result.page : null;
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setPage(1);
-      setSearch(searchInput.trim());
-    }, searchInput.trim() ? 300 : 0);
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -76,20 +76,22 @@ export function usePromotions() {
   }, [page, search, status, dateRange, sortBy, sortDirection, refreshCount]);
 
   function updateSearch(value: string) {
-    setLoading(true);
     setError(null);
     setSearchInput(value);
   }
 
   function updateStatus(value: string) {
-    if (value === status) return;
+    const nextStatus: PromotionStatus | '' =
+      value === 'HOAT_DONG' || value === 'TAM_NGUNG' ? value : '';
+    if (nextStatus === status && page === 1) return;
     setLoading(true);
     setError(null);
     setPage(1);
-    setStatus(value === 'HOAT_DONG' || value === 'TAM_NGUNG' ? value : '');
+    setStatus(nextStatus);
   }
 
   function updateDateRange(value: DateRangeValue | null) {
+    if (isSameDateRange(value, dateRange) && page === 1) return;
     setLoading(true);
     setError(null);
     setPage(1);
@@ -97,7 +99,9 @@ export function usePromotions() {
   }
 
   function changePage(nextPage: number) {
-    if (nextPage === page) return;
+    if (!Number.isSafeInteger(nextPage) || nextPage < 1 || nextPage === page) {
+      return;
+    }
     setLoading(true);
     setError(null);
     setPage(nextPage);
@@ -116,11 +120,16 @@ export function usePromotions() {
   }
 
   function resetFilters() {
-    setLoading(true);
+    const hasFetchDepChange =
+      page !== 1 ||
+      search !== '' ||
+      status !== '' ||
+      !isSameDateRange(dateRange, null);
     setError(null);
+    resetSearch();
+    if (!hasFetchDepChange) return;
+    setLoading(true);
     setPage(1);
-    setSearchInput('');
-    setSearch('');
     setStatus('');
     setDateRange(null);
   }
