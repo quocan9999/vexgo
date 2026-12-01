@@ -186,6 +186,18 @@ function getCancellationQuote(
       refundAmount: zero,
     };
   }
+  const isPaid =
+    ticket.phieuDatVe.trangThai === 'DA_THANH_TOAN' &&
+    ticket.phieuDatVe.donGiaoDich.trangThai === 'DA_THANH_TOAN';
+  if (!isPaid) {
+    return {
+      eligible: true,
+      cancelFeeRate: 0,
+      cancelFee: zero,
+      refundAmount: zero,
+    };
+  }
+
   const cancelFee = price.mul(cancelFeeRate.toString()).toDecimalPlaces(0);
 
   return {
@@ -623,14 +635,16 @@ export class TicketsService {
 
           const order = ticketsToCancel[0].phieuDatVe.donGiaoDich;
           const originalPayment = order.thanhToans[0];
+          const isPaidBooking =
+            ticketsToCancel[0].phieuDatVe.trangThai === 'DA_THANH_TOAN' &&
+            order.trangThai === 'DA_THANH_TOAN';
           const isFreeSettledBooking =
             !originalPayment &&
-            ticketsToCancel[0].phieuDatVe.trangThai === 'DA_THANH_TOAN' &&
-            order.trangThai === 'DA_THANH_TOAN' &&
+            isPaidBooking &&
             order.tongTien !== null &&
             order.tongTien !== undefined &&
             new Prisma.Decimal(order.tongTien).isZero();
-          if (!originalPayment && !isFreeSettledBooking) {
+          if (isPaidBooking && !originalPayment && !isFreeSettledBooking) {
             throw new BadRequestException({
               error: 'REFUND_SOURCE_NOT_FOUND',
               message:
