@@ -11,6 +11,7 @@ import {
   Loader2,
   RotateCcw,
   AlertCircle,
+  Search,
 } from 'lucide-react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -274,6 +275,16 @@ function TripSlot({
   );
 }
 
+function normalizeDropdownSearch(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .trim();
+}
+
 export function DropdownSelect({
   value,
   options,
@@ -281,6 +292,9 @@ export function DropdownSelect({
   ariaLabel,
   compact = false,
   align = 'left',
+  searchable = false,
+  searchPlaceholder = 'Tìm kiếm...',
+  emptySearchText = 'Không tìm thấy kết quả',
 }: {
   value: string;
   options: Array<{ value: string; label: string }>;
@@ -288,36 +302,57 @@ export function DropdownSelect({
   ariaLabel: string;
   compact?: boolean;
   align?: 'left' | 'right';
+  searchable?: boolean;
+  searchPlaceholder?: string;
+  emptySearchText?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [searchQuery, setSearchQuery] = useState('');
   const listboxId = useId();
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const normalizedQuery = searchable ? normalizeDropdownSearch(searchQuery) : '';
+  const visibleOptions = normalizedQuery
+    ? options.filter((opt) =>
+        normalizeDropdownSearch(opt.label).includes(normalizedQuery),
+      )
+    : options;
   const selectedIndex = Math.max(
     options.findIndex((opt) => opt.value === value),
     0,
   );
   const selectedOption =
-    options.find((opt) => opt.value === value) ?? options[0];
+    options.find((opt) => opt.value === value) ??
+    (value && value !== 'all' ? { value, label: value } : options[0]);
 
   function openMenu(index = selectedIndex) {
+    setSearchQuery('');
     setActiveIndex(index);
     setOpen(true);
   }
 
   function closeMenu({ restoreFocus = false } = {}) {
     setOpen(false);
+    setSearchQuery('');
     if (restoreFocus) {
       triggerRef.current?.focus();
     }
   }
 
   function focusOption(index: number) {
-    const nextIndex = (index + options.length) % options.length;
+    if (visibleOptions.length === 0) return;
+    const nextIndex =
+      ((index % visibleOptions.length) + visibleOptions.length) %
+      visibleOptions.length;
     setActiveIndex(nextIndex);
-    optionRefs.current[nextIndex]?.focus();
+    if (searchable) {
+      optionRefs.current[nextIndex]?.scrollIntoView({ block: 'nearest' });
+    } else {
+      optionRefs.current[nextIndex]?.focus();
+    }
   }
 
   function selectOption(option: { value: string; label: string }) {
@@ -326,10 +361,13 @@ export function DropdownSelect({
   }
 
   useEffect(() => {
-    if (open) {
+    if (!open) return;
+    if (searchable) {
+      searchInputRef.current?.focus();
+    } else {
       optionRefs.current[activeIndex]?.focus();
     }
-  }, [activeIndex, open]);
+  }, [activeIndex, open, searchable]);
 
   useEffect(() => {
     if (!open) return;
@@ -380,7 +418,7 @@ export function DropdownSelect({
             openMenu(0);
           } else if (event.key === 'End') {
             event.preventDefault();
-            openMenu(options.length - 1);
+            openMenu(Math.max(options.length - 1, 0));
           }
         }}
         className={`flex items-center justify-between gap-2 bg-white border transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#f05123] focus-visible:ring-offset-2 cursor-pointer ${
@@ -408,63 +446,139 @@ export function DropdownSelect({
           id={listboxId}
           role="listbox"
           aria-label={ariaLabel}
-          className={`absolute top-full z-40 mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-lg ${
+          className={`absolute top-full z-40 mt-1.5 rounded-xl border border-slate-200 bg-white shadow-lg overflow-hidden ${
             align === 'right'
-              ? 'right-0 min-w-full'
-              : 'left-0 right-0 min-w-full'
+              ? 'right-0 min-w-full max-w-[calc(100vw-2rem)]'
+              : 'left-0 right-0 w-full min-w-full'
           }`}
         >
-          {options.map((opt, index) => {
-            const isSelected = opt.value === value;
-            return (
-              <button
-                key={opt.value}
-                ref={(node) => {
-                  optionRefs.current[index] = node;
-                }}
-                type="button"
-                role="option"
-                aria-selected={isSelected}
-                tabIndex={index === activeIndex ? 0 : -1}
-                onFocus={() => setActiveIndex(index)}
-                onClick={() => selectOption(opt)}
-                onKeyDown={(event) => {
-                  if (event.key === 'ArrowDown') {
-                    event.preventDefault();
-                    focusOption(index + 1);
-                  } else if (event.key === 'ArrowUp') {
-                    event.preventDefault();
-                    focusOption(index - 1);
-                  } else if (event.key === 'Home') {
-                    event.preventDefault();
-                    focusOption(0);
-                  } else if (event.key === 'End') {
-                    event.preventDefault();
-                    focusOption(options.length - 1);
-                  } else if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    selectOption(opt);
-                  } else if (event.key === 'Tab') {
-                    closeMenu();
-                  }
-                }}
-                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#f05123] cursor-pointer ${
-                  isSelected
-                    ? 'bg-orange-50 font-semibold text-[#f05123]'
-                    : 'font-medium text-slate-700 hover:bg-slate-100'
-                }`}
-              >
-                <span className="truncate whitespace-nowrap">{opt.label}</span>
-                {isSelected && (
-                  <Check
-                    size={14}
-                    aria-hidden="true"
-                    className="shrink-0 text-[#f05123]"
-                  />
+          {searchable && (
+            <div className="p-2 border-b border-slate-100 bg-slate-50/70">
+              <div className="relative flex items-center">
+                <Search
+                  size={14}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-2.5 text-slate-400"
+                />
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  value={searchQuery}
+                  onChange={(event) => {
+                    setSearchQuery(event.target.value);
+                    setActiveIndex(0);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'ArrowDown') {
+                      event.preventDefault();
+                      focusOption(activeIndex + 1);
+                    } else if (event.key === 'ArrowUp') {
+                      event.preventDefault();
+                      focusOption(activeIndex - 1);
+                    } else if (event.key === 'Home') {
+                      event.preventDefault();
+                      focusOption(0);
+                    } else if (event.key === 'End') {
+                      event.preventDefault();
+                      focusOption(visibleOptions.length - 1);
+                    } else if (event.key === 'Enter') {
+                      event.preventDefault();
+                      const target = visibleOptions[activeIndex];
+                      if (target) selectOption(target);
+                    } else if (event.key === 'Escape') {
+                      event.preventDefault();
+                      closeMenu({ restoreFocus: true });
+                    } else if (event.key === 'Tab') {
+                      closeMenu();
+                    }
+                  }}
+                  placeholder={searchPlaceholder}
+                  aria-label={searchPlaceholder}
+                  className="w-full rounded-lg border border-slate-200 bg-white py-1.5 pl-8 pr-7 text-[13px] text-slate-700 outline-none focus:border-[#f05123] focus:ring-2 focus:ring-[#f05123]/15"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setActiveIndex(0);
+                      searchInputRef.current?.focus();
+                    }}
+                    className="absolute right-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X size={13} aria-hidden="true" />
+                  </button>
                 )}
-              </button>
-            );
-          })}
+              </div>
+            </div>
+          )}
+
+          <div className="max-h-60 overflow-y-auto p-1">
+            {visibleOptions.length === 0 ? (
+              <div className="px-3 py-4 text-center text-xs text-slate-400">
+                {emptySearchText}
+              </div>
+            ) : (
+              visibleOptions.map((opt, index) => {
+                const isSelected = opt.value === value;
+                const isHighlighted = searchable && index === activeIndex;
+                return (
+                  <button
+                    key={opt.value}
+                    ref={(node) => {
+                      optionRefs.current[index] = node;
+                    }}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    tabIndex={!searchable && index === activeIndex ? 0 : -1}
+                    onFocus={() => setActiveIndex(index)}
+                    onMouseEnter={() => {
+                      if (searchable) setActiveIndex(index);
+                    }}
+                    onClick={() => selectOption(opt)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'ArrowDown') {
+                        event.preventDefault();
+                        focusOption(index + 1);
+                      } else if (event.key === 'ArrowUp') {
+                        event.preventDefault();
+                        focusOption(index - 1);
+                      } else if (event.key === 'Home') {
+                        event.preventDefault();
+                        focusOption(0);
+                      } else if (event.key === 'End') {
+                        event.preventDefault();
+                        focusOption(visibleOptions.length - 1);
+                      } else if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        selectOption(opt);
+                      } else if (event.key === 'Tab') {
+                        closeMenu();
+                      }
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#f05123] cursor-pointer ${
+                      isSelected
+                        ? 'bg-orange-50 font-semibold text-[#f05123]'
+                        : isHighlighted
+                          ? 'bg-slate-100 font-medium text-slate-800'
+                          : 'font-medium text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="truncate whitespace-nowrap">{opt.label}</span>
+                    {isSelected && (
+                      <Check
+                        size={14}
+                        aria-hidden="true"
+                        className="shrink-0 text-[#f05123]"
+                      />
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -1196,6 +1310,9 @@ export function TripList() {
                       value={pickupPointFilter}
                       onChange={setPickupPointFilter}
                       ariaLabel={t('pickupPoint')}
+                      searchable
+                      searchPlaceholder={t('searchPickupPlaceholder')}
+                      emptySearchText={t('noMatchingPoint')}
                       options={[
                         { value: 'all', label: t('allPickupPoints') },
                         ...pickupPointOptions.map((name) => ({
@@ -1219,6 +1336,9 @@ export function TripList() {
                       value={dropoffPointFilter}
                       onChange={setDropoffPointFilter}
                       ariaLabel={t('dropoffPoint')}
+                      searchable
+                      searchPlaceholder={t('searchDropoffPlaceholder')}
+                      emptySearchText={t('noMatchingPoint')}
                       options={[
                         { value: 'all', label: t('allDropoffPoints') },
                         ...dropoffPointOptions.map((name) => ({
