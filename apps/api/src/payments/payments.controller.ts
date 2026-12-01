@@ -24,7 +24,7 @@ import {
 } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { CurrentPrincipal } from '../auth/decorators/current-principal.decorator.js';
-import { Public } from '../auth/decorators/public.decorator.js';
+import { OptionalAuth, Public } from '../auth/decorators/public.decorator.js';
 import type { AuthPrincipal } from '../auth/tokens/auth-principal.js';
 import { ApiErrorResponseDto } from '../common/swagger/api-response-envelope.dto.js';
 import { CreatePaymentDto } from './dto/create-payment.dto.js';
@@ -72,7 +72,7 @@ export class PaymentsController {
     );
   }
 
-  @Public()
+  @OptionalAuth()
   @Get(':paymentId/status')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({

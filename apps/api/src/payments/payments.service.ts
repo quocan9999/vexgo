@@ -932,7 +932,6 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         const allInCombo = await this.prisma.donGiaoDich.findMany({
           where: {
             comboCode: firstWithCombo.comboCode,
-            trangThai: 'CHO_THANH_TOAN',
           },
           include: { phieuDatVe: true, phieuGuiHang: true },
           orderBy: { donGiaoDichId: 'asc' },
@@ -964,11 +963,10 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         matchingOrders = uniqueOrders;
       }
     } else if (this.prisma.donGiaoDich.findMany) {
-      // 2. Fallback: khớp theo comboCode khứ hồi (chỉ tìm các đơn đang chờ thanh toán)
+      // Keep settled legs so retries retain the original total and stable event IDs.
       matchingOrders = await this.prisma.donGiaoDich.findMany({
         where: {
           comboCode: { in: [...references] },
-          trangThai: 'CHO_THANH_TOAN',
         },
         include: { phieuDatVe: true, phieuGuiHang: true },
         orderBy: { donGiaoDichId: 'asc' },
