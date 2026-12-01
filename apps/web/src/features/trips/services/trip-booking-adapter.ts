@@ -3,12 +3,20 @@ import type { ApiTrip } from './trips.api';
 
 function formatDeparture(iso: string): string {
   const value = new Date(iso);
-  const day = String(value.getUTCDate()).padStart(2, '0');
-  const month = String(value.getUTCMonth() + 1).padStart(2, '0');
-  const year = value.getUTCFullYear();
-  const hour = String(value.getUTCHours()).padStart(2, '0');
-  const minute = String(value.getUTCMinutes()).padStart(2, '0');
-  return `${day}/${month}/${year}, ${hour}:${minute}`;
+  if (Number.isNaN(value.getTime())) return iso;
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(value);
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? '';
+  const hour = get('hour') === '24' ? '00' : get('hour');
+  return `${get('day')}/${get('month')}/${get('year')}, ${hour}:${get('minute')}`;
 }
 
 export function mapTripToBookingPost(trip: ApiTrip): Post {

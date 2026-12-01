@@ -6,7 +6,7 @@ import { useTranslations, useLocale } from 'next-intl';
 import { ArrowLeft, CheckCircle2, Info, ScanLine, X } from 'lucide-react';
 import {
   markPaymentDraftTerminal,
-  PAYMENT_DRAFT_STORAGE_PREFIX,
+  getPaymentDraft,
   validatePaymentDraft,
   type BookingPaymentDraft,
   type PaymentDraft,
@@ -37,7 +37,8 @@ function useRawPaymentDraft(draftId: string | null): string | null {
     emptySubscribe,
     () => {
       if (!draftId || typeof window === 'undefined') return null;
-      return sessionStorage.getItem(`${PAYMENT_DRAFT_STORAGE_PREFIX}${draftId}`);
+      const draft = getPaymentDraft(draftId);
+      return draft ? JSON.stringify(draft) : null;
     },
     () => null,
   );
@@ -212,8 +213,10 @@ export function PaymentPriceBreakdownRows({
             <span className="text-slate-500">{t('discount') || (locale === 'en' ? 'Discount' : 'Giảm giá')}</span>
             <span className="font-bold text-emerald-700 text-right">
               {discountAmount === null || discountAmount === undefined
-                ? 'Chưa có dữ liệu từ máy chủ'
-                : `−${discountAmount.toLocaleString('vi-VN')}đ`}
+                ? t('serverNoData')
+                : locale === 'en'
+                  ? `−${discountAmount.toLocaleString('en-US')} VND`
+                  : `−${discountAmount.toLocaleString('vi-VN')}đ`}
             </span>
           </div>
         )}
@@ -420,7 +423,7 @@ function PaymentContent() {
     ) => {
       const bookingId = target.bookingId;
       if (!bookingId) {
-        throw new Error('Mã đặt vé không hợp lệ.');
+        throw new Error(t('invalidBookingCode'));
       }
       if (isAuthenticated) {
         return executeWithAuth((token) =>
@@ -1117,7 +1120,7 @@ function PaymentContent() {
             onClick={() => router.push('/trips')}
             className="h-11 px-8 rounded-xl bg-brand hover:bg-brand-hover text-white text-sm font-bold transition-colors shadow-sm cursor-pointer"
           >
-            Tìm chuyến xe
+            {locale === 'en' ? 'Find Trips' : 'Tìm chuyến xe'}
           </button>
         </div>
       </div>
@@ -1127,8 +1130,11 @@ function PaymentContent() {
   const methods = [
     {
       id: 'vietqr',
-      name: 'Chuyển khoản VietQR',
-      extra: 'Quét mã VietQR bằng mọi ứng dụng Ngân hàng (MB, VCB, BIDV, Techcombank...).',
+      name: locale === 'en' ? 'VietQR Bank Transfer' : 'Chuyển khoản VietQR',
+      extra:
+        locale === 'en'
+          ? 'Scan VietQR code with any banking app (MB, VCB, BIDV, Techcombank...).'
+          : 'Quét mã VietQR bằng mọi ứng dụng Ngân hàng (MB, VCB, BIDV, Techcombank...).',
     },
   ];
 
@@ -1142,7 +1148,7 @@ function PaymentContent() {
             className="inline-flex items-center gap-2 text-sm font-semibold text-slate-500 hover:text-brand transition-colors cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
-            Quay lại
+            {tCommon('back')}
           </button>
         </div>
 
@@ -1579,7 +1585,7 @@ function PaymentContent() {
                     )}
                     <div className="space-y-2">
                       <div className="flex justify-between">
-                        <span className="text-slate-500">Tuyến xe</span>
+                        <span className="text-slate-500">{locale === 'en' ? 'Route' : 'Tuyến xe'}</span>
                         <span className="font-bold text-slate-800 text-right">
                           {leg.route}
                         </span>
@@ -1626,7 +1632,7 @@ function PaymentContent() {
                 <div className="flex items-center justify-between mb-3.5">
                   <div className="flex items-center gap-2">
                     <h3 className="font-bold text-slate-900 text-base">
-                      Hàng gửi hầm xe
+                      {locale === 'en' ? 'Hold Cargo' : 'Hàng gửi hầm xe'}
                     </h3>
                   </div>
                   {bookingDraft.luggage.items && bookingDraft.luggage.items.length > 0 && (
@@ -1634,15 +1640,19 @@ function PaymentContent() {
                       type="button"
                       onClick={() => setShowCargoDetailModal(true)}
                       className="text-xs text-rose-500 font-bold underline cursor-pointer hover:text-rose-600 transition-colors"
-                      aria-label="Chi tiết hàng gửi hầm xe"
+                      aria-label={locale === 'en' ? 'Hold cargo details' : 'Chi tiết hàng gửi hầm xe'}
                     >
-                      Chi tiết
+                      {tCommon('details')}
                     </button>
                   )}
                 </div>
 
                 <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-rose-50 border border-rose-200/60 text-xs font-bold text-rose-700 mb-3.5">
-                  <span>{cargoPackageCount === null ? 'Chưa rõ số kiện' : `${cargoPackageCount} kiện`}</span>
+                  <span>
+                    {cargoPackageCount === null
+                      ? (locale === 'en' ? 'Unknown packages' : 'Chưa rõ số kiện')
+                      : (locale === 'en' ? `${cargoPackageCount} pkg(s)` : `${cargoPackageCount} kiện`)}
+                  </span>
                   <span>•</span>
                   <span>{bookingDraft.luggage.weight}kg</span>
                 </div>
@@ -1673,32 +1683,36 @@ function PaymentContent() {
                             <div className="flex items-center gap-2 flex-wrap">
                               <span className="font-bold text-slate-900">
                                 {isMotorbike
-                                  ? `Xe máy: ${item.motorbikeType || 'Xe số'}`
+                                  ? `${locale === 'en' ? 'Motorbike' : 'Xe máy'}: ${item.motorbikeType || (locale === 'en' ? 'Standard' : 'Xe số')}`
                                   : isBicycle
-                                    ? `Xe đạp: ${item.bicycleType || 'Xe đạp thường'}`
-                                    : `Loại hàng ${idx + 1}: ${item.type || 'Vali'}`}
+                                    ? `${locale === 'en' ? 'Bicycle' : 'Xe đạp'}: ${item.bicycleType || (locale === 'en' ? 'Standard bicycle' : 'Xe đạp thường')}`
+                                    : `${locale === 'en' ? `Item ${idx + 1}` : `Loại hàng ${idx + 1}`}: ${item.type || (locale === 'en' ? 'Suitcase' : 'Vali')}`}
                               </span>
                               {item.category === 'fragile' && (
                                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-900 text-white">
-                                  Dễ vỡ
+                                  {locale === 'en' ? 'Fragile' : 'Dễ vỡ'}
                                 </span>
                               )}
                               {item.category === 'valuable' && (
                                 <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-900 text-white">
-                                  Giá trị cao
+                                  {locale === 'en' ? 'Valuable' : 'Giá trị cao'}
                                 </span>
                               )}
                             </div>
                             <div className="text-[11px] text-slate-500 mt-1 flex items-center gap-2 flex-wrap">
-                              <span>Số lượng: {quantity ?? 'chưa rõ'} kiện</span>
+                              <span>
+                                {locale === 'en'
+                                  ? `Qty: ${quantity ?? 'unknown'} pkg(s)`
+                                  : `Số lượng: ${quantity ?? 'chưa rõ'} kiện`}
+                              </span>
                               {actualW !== null && (
                                 <>
                                   <span className="text-slate-300">•</span>
                                   <span>
-                                    {actualW} kg/kiện
+                                    {actualW} {locale === 'en' ? 'kg/pkg' : 'kg/kiện'}
                                     {totalItemWeight === null
-                                      ? ' • chưa rõ khối lượng tổng'
-                                      : ` • ${totalItemWeight} kg tổng`}
+                                      ? (locale === 'en' ? ' • unknown total weight' : ' • chưa rõ khối lượng tổng')
+                                      : (locale === 'en' ? ` • ${totalItemWeight} kg total` : ` • ${totalItemWeight} kg tổng`)}
                                   </span>
                                 </>
                               )}
@@ -1708,21 +1722,23 @@ function PaymentContent() {
                                   <span>{item.length}×{item.width}×{item.height}cm</span>
                                 </>
                               )}
-                              {isBicycle && <span>• Gửi hầm xe</span>}
+                              {isBicycle && <span>• {locale === 'en' ? 'Cargo hold' : 'Gửi hầm xe'}</span>}
                               {isMotorbike && item.licensePlate && (
                                 <span className="bg-slate-200 text-slate-800 font-bold px-1.5 py-0.2 rounded text-[10px]">
-                                  Biển số: {item.licensePlate}
+                                  {locale === 'en' ? 'Plate' : 'Biển số'}: {item.licensePlate}
                                 </span>
                               )}
                             </div>
                             {actualW !== null && volW > actualW && (
                               <span className="inline-block mt-1 text-[10px] text-accent font-bold bg-accent/10 px-1.5 py-0.2 rounded">
-                                (Tính cước: {volW}kg quy đổi/kiện)
+                                {locale === 'en'
+                                  ? `(Billed: ${volW}kg volumetric/pkg)`
+                                  : `(Tính cước: ${volW}kg quy đổi/kiện)`}
                               </span>
                             )}
                           </div>
                           <span className="text-slate-500 font-semibold text-right shrink-0">
-                            Cước tính chung theo đơn
+                            {locale === 'en' ? 'Order-level freight fee' : 'Cước tính chung theo đơn'}
                           </span>
                         </div>
                       );
@@ -1733,15 +1749,17 @@ function PaymentContent() {
                         onClick={() => setShowCargoDetailModal(true)}
                         className="text-[11px] text-slate-500 hover:text-slate-800 font-medium pt-1 text-center w-full block cursor-pointer"
                       >
-                        + Xem thêm {bookingDraft.luggage.items.length - 2} loại hàng khác
+                        {locale === 'en'
+                          ? `+ View ${bookingDraft.luggage.items.length - 2} more item(s)`
+                          : `+ Xem thêm ${bookingDraft.luggage.items.length - 2} loại hàng khác`}
                       </button>
                     )}
                   </div>
                 )}
                 <div className="p-3 rounded-xl bg-slate-50/80 border border-slate-200/80 flex items-center justify-between gap-3 text-xs">
                   <span className="text-slate-600 font-medium">
-                    Cước hàng theo đơn
-                    <span className="text-[11px] text-amber-600 block font-normal">(Thanh toán tại bến khi gửi, không cộng vào tiền vé)</span>
+                    {t('cargoFee')}
+                    <span className="text-[11px] text-amber-600 block font-normal">{t('cargoFeeNote')}</span>
                   </span>
                   <strong className={`${cargoFeeClassName} font-extrabold text-right`}>
                     {cargoFeeText}
@@ -1753,7 +1771,7 @@ function PaymentContent() {
             {/* Chi tiết giá */}
             <div className="bg-white rounded-xl border border-slate-200 p-5">
               <h3 className="font-bold text-slate-900 text-base mb-4 flex items-center gap-2">
-                Chi tiết giá
+                {t('priceBreakdown')}
                 <Info className="w-4 h-4 text-red-600" />
               </h3>
               <PaymentPriceBreakdownRows {...priceBreakdownProps} />
@@ -1785,14 +1803,14 @@ function PaymentContent() {
                   <Info className="w-4 h-4" />
                 </span>
                 <h3 id="payment-trip-detail-heading" className="text-base font-black text-slate-900">
-                  Chi tiết chuyến đi
+                  {t('tripDetails')}
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setShowTripDetailModal(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
-                aria-label="Đóng chi tiết chuyến đi"
+                aria-label={t('tripDetails')}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1807,26 +1825,28 @@ function PaymentContent() {
                 >
                   {bookingDraft.legs.length > 1 && (
                     <span className="inline-block px-2 py-0.5 rounded bg-accent text-white font-extrabold text-[10px] uppercase tracking-wide">
-                      {idx === 0 ? 'Chặng đi' : 'Chặng về'}
+                      {idx === 0 ? (locale === 'en' ? 'Outbound' : 'Chặng đi') : (locale === 'en' ? 'Inbound' : 'Chặng về')}
                     </span>
                   )}
 
                   <div className="flex justify-between items-start gap-2">
-                    <span className="text-slate-500 font-medium">Tuyến đường:</span>
+                    <span className="text-slate-500 font-medium">{locale === 'en' ? 'Route:' : 'Tuyến đường:'}</span>
                     <strong className="text-slate-900 font-bold text-right text-[13px]">
                       {leg.route}
                     </strong>
                   </div>
 
                   <div className="flex justify-between items-center gap-2">
-                    <span className="text-slate-500 font-medium">Xuất bến:</span>
+                    <span className="text-slate-500 font-medium">{locale === 'en' ? 'Departure:' : 'Xuất bến:'}</span>
                     <strong className="text-emerald-700 font-bold">
                       {leg.departureTime}
                     </strong>
                   </div>
 
                   <div className="flex justify-between items-center gap-2">
-                    <span className="text-slate-500 font-medium">Ghế đã chọn ({leg.seats.length}):</span>
+                    <span className="text-slate-500 font-medium">
+                      {locale === 'en' ? `Selected seats (${leg.seats.length}):` : `Ghế đã chọn (${leg.seats.length}):`}
+                    </span>
                     <strong className="text-accent font-black text-[13px]">
                       {leg.seats.join(', ')}
                     </strong>
@@ -1834,14 +1854,14 @@ function PaymentContent() {
 
                   <div className="pt-2 border-t border-slate-200/80 space-y-2">
                     <div className="flex justify-between items-start gap-2">
-                      <span className="text-slate-500 font-medium">Điểm đón:</span>
+                      <span className="text-slate-500 font-medium">{locale === 'en' ? 'Pickup:' : 'Điểm đón:'}</span>
                       <span className="text-slate-800 font-semibold text-right">
                         {leg.pickup}
                       </span>
                     </div>
 
                     <div className="flex justify-between items-start gap-2">
-                      <span className="text-slate-500 font-medium">Điểm trả:</span>
+                      <span className="text-slate-500 font-medium">{locale === 'en' ? 'Drop-off:' : 'Điểm trả:'}</span>
                       <span className="text-slate-800 font-semibold text-right">
                         {leg.dropoff}
                       </span>
@@ -1854,14 +1874,14 @@ function PaymentContent() {
               {/* Thông tin hành khách */}
               <div className="rounded-xl border border-slate-200/90 bg-white p-3.5 space-y-2">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-                  Hành khách
+                  {t('passengerInfo')}
                 </span>
                 <div className="flex justify-between">
-                  <span className="text-slate-500 font-medium">Họ và tên:</span>
+                  <span className="text-slate-500 font-medium">{locale === 'en' ? 'Full Name:' : 'Họ và tên:'}</span>
                   <span className="font-bold text-slate-900">{bookingDraft.passenger.fullName}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-500 font-medium">Số điện thoại:</span>
+                  <span className="text-slate-500 font-medium">{locale === 'en' ? 'Phone Number:' : 'Số điện thoại:'}</span>
                   <span className="font-bold text-slate-900">{bookingDraft.passenger.phoneNumber}</span>
                 </div>
                 {bookingDraft.passenger.email && (
@@ -1876,39 +1896,43 @@ function PaymentContent() {
               {bookingDraft.luggage && (
                 <div className="rounded-xl border border-slate-200/90 bg-white p-3.5 space-y-2">
                   <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">
-                    Hành lý ký gửi hầm xe
+                    {locale === 'en' ? 'Checked Hold Luggage' : 'Hành lý ký gửi hầm xe'}
                   </span>
                   <div className="flex justify-between">
-                    <span className="text-slate-500 font-medium">Khối lượng:</span>
+                    <span className="text-slate-500 font-medium">{locale === 'en' ? 'Weight:' : 'Khối lượng:'}</span>
                     <span className="font-bold text-slate-900">
-                      {cargoPackageCount === null ? 'Chưa rõ số kiện' : `${cargoPackageCount} kiện`}
+                      {cargoPackageCount === null
+                        ? (locale === 'en' ? 'Unknown packages' : 'Chưa rõ số kiện')
+                        : (locale === 'en' ? `${cargoPackageCount} pkg(s)` : `${cargoPackageCount} kiện`)}
                       {' • '}{bookingDraft.luggage.weight} kg
                     </span>
                   </div>
                   {bookingDraft.luggage.items && bookingDraft.luggage.items.length > 0 && (
                     <div className="space-y-2 border-t border-slate-100 pt-2">
-                      <span className="text-slate-500 font-medium">Chi tiết kiện hàng:</span>
+                      <span className="text-slate-500 font-medium">{locale === 'en' ? 'Package details:' : 'Chi tiết kiện hàng:'}</span>
                       {bookingDraft.luggage.items.map((item, index) => {
                         const quantity = getCargoItemQuantity(item.quantity);
                         const unitWeight = typeof item.weight === 'number' && Number.isFinite(item.weight)
                           ? item.weight
                           : null;
                         const itemName = item.type === 'Xe máy'
-                          ? `Xe máy: ${item.motorbikeType || 'Xe số'}`
+                          ? `${locale === 'en' ? 'Motorbike' : 'Xe máy'}: ${item.motorbikeType || (locale === 'en' ? 'Standard' : 'Xe số')}`
                           : item.type === 'Xe đạp'
-                            ? `Xe đạp: ${item.bicycleType || 'Xe đạp thường'}`
-                            : item.type || 'Kiện hàng';
+                            ? `${locale === 'en' ? 'Bicycle' : 'Xe đạp'}: ${item.bicycleType || (locale === 'en' ? 'Standard bicycle' : 'Xe đạp thường')}`
+                            : item.type || (locale === 'en' ? 'Package' : 'Kiện hàng');
 
                         return (
                           <div key={item.id || index} className="rounded-lg bg-slate-50 px-3 py-2">
                             <div className="font-semibold text-slate-800">{itemName}</div>
                             <div className="mt-0.5 text-slate-600">
-                              {quantity === null ? 'Chưa rõ số lượng kiện' : `${quantity} kiện`}
+                              {quantity === null
+                                ? (locale === 'en' ? 'Unknown quantity' : 'Chưa rõ số lượng kiện')
+                                : (locale === 'en' ? `${quantity} pkg(s)` : `${quantity} kiện`)}
                               {unitWeight === null
                                 ? ''
                                 : quantity === null
-                                  ? ` • ${unitWeight} kg/kiện • chưa rõ khối lượng tổng`
-                                  : ` • ${unitWeight} kg/kiện • ${unitWeight * quantity} kg`}
+                                  ? (locale === 'en' ? ` • ${unitWeight} kg/pkg • unknown total weight` : ` • ${unitWeight} kg/kiện • chưa rõ khối lượng tổng`)
+                                  : (locale === 'en' ? ` • ${unitWeight} kg/pkg • ${unitWeight * quantity} kg` : ` • ${unitWeight} kg/kiện • ${unitWeight * quantity} kg`)}
                             </div>
                           </div>
                         );
@@ -1920,7 +1944,7 @@ function PaymentContent() {
 
               <div className="rounded-xl border border-slate-200/90 bg-white p-3.5">
                 <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block mb-3">
-                  Chi tiết giá từ máy chủ
+                  {locale === 'en' ? 'Server Price Details' : 'Chi tiết giá từ máy chủ'}
                 </span>
                 <PaymentPriceBreakdownRows {...priceBreakdownProps} showTotal={false} />
               </div>
@@ -1929,7 +1953,7 @@ function PaymentContent() {
               <div className="rounded-xl bg-slate-900 text-white p-3.5 flex items-center justify-between">
                 <div>
                   <span className="text-[11px] text-slate-400 font-medium block">
-                    Tổng tiền thanh toán
+                    {t('totalPayment')}
                   </span>
                   <span className="text-base font-black text-rose-400">
                     {totalFareText}
@@ -1940,7 +1964,7 @@ function PaymentContent() {
                   onClick={() => setShowTripDetailModal(false)}
                   className="px-3.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition-colors cursor-pointer"
                 >
-                  Đóng
+                  {tCommon('close')}
                 </button>
               </div>
             </div>
@@ -1965,10 +1989,13 @@ function PaymentContent() {
             <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-slate-100 shrink-0">
               <div>
                 <h3 id="payment-cargo-detail-heading" className="text-base font-black text-slate-900">
-                  Chi tiết hàng gửi hầm xe
+                  {locale === 'en' ? 'Hold Cargo Details' : 'Chi tiết hàng gửi hầm xe'}
                 </h3>
                 <p className="text-xs text-slate-500 font-medium mt-0.5">
-                  Tổng cộng: {cargoPackageCount === null ? 'Chưa rõ số kiện' : `${cargoPackageCount} kiện`}
+                  {locale === 'en' ? 'Total: ' : 'Tổng cộng: '}
+                  {cargoPackageCount === null
+                    ? (locale === 'en' ? 'Unknown packages' : 'Chưa rõ số kiện')
+                    : (locale === 'en' ? `${cargoPackageCount} pkg(s)` : `${cargoPackageCount} kiện`)}
                   {' • '}{bookingDraft.luggage.weight}kg
                 </p>
               </div>
@@ -1976,7 +2003,7 @@ function PaymentContent() {
                 type="button"
                 onClick={() => setShowCargoDetailModal(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
-                aria-label="Đóng chi tiết hàng gửi hầm xe"
+                aria-label={locale === 'en' ? 'Close hold cargo details' : 'Đóng chi tiết hàng gửi hầm xe'}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -2004,58 +2031,83 @@ function PaymentContent() {
                       <div className="flex items-center gap-2 flex-wrap">
                         <strong className="text-slate-900 font-bold text-[13px]">
                           {isMotorbike
-                            ? `Xe máy: ${item.motorbikeType || 'Xe số'}`
+                            ? `${locale === 'en' ? 'Motorbike' : 'Xe máy'}: ${item.motorbikeType || (locale === 'en' ? 'Standard' : 'Xe số')}`
                             : isBicycle
-                              ? `Xe đạp: ${item.bicycleType || 'Xe đạp thường'}`
-                              : `Loại hàng ${idx + 1}: ${item.type || 'Vali'}`}
+                              ? `${locale === 'en' ? 'Bicycle' : 'Xe đạp'}: ${item.bicycleType || (locale === 'en' ? 'Standard bicycle' : 'Xe đạp thường')}`
+                              : `${locale === 'en' ? `Item ${idx + 1}` : `Loại hàng ${idx + 1}`}: ${item.type || (locale === 'en' ? 'Suitcase' : 'Vali')}`}
                         </strong>
                         {item.category === 'fragile' && (
                           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-900 text-white">
-                            Dễ vỡ
+                            {locale === 'en' ? 'Fragile' : 'Dễ vỡ'}
                           </span>
                         )}
                         {item.category === 'valuable' && (
                           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-900 text-white">
-                            Giá trị cao
+                            {locale === 'en' ? 'Valuable' : 'Giá trị cao'}
                           </span>
                         )}
                       </div>
 
                       {isMotorbike ? (
                         <div className="mt-1 text-slate-600 flex items-center gap-2 flex-wrap text-[11px]">
-                          <span>Số lượng: {quantity ?? 'chưa rõ'} xe</span>
+                          <span>
+                            {locale === 'en'
+                              ? `Qty: ${quantity ?? 'unknown'} vehicle(s)`
+                              : `Số lượng: ${quantity ?? 'chưa rõ'} xe`}
+                          </span>
                           {actualW !== null && (
                             <span>
-                              • {actualW} kg/kiện • {quantity === null ? 'chưa rõ khối lượng tổng' : `${actualW * quantity} kg tổng`}
+                              • {actualW} {locale === 'en' ? 'kg/pkg' : 'kg/kiện'} •{' '}
+                              {quantity === null
+                                ? (locale === 'en' ? 'unknown total weight' : 'chưa rõ khối lượng tổng')
+                                : (locale === 'en' ? `${actualW * quantity} kg total` : `${actualW * quantity} kg tổng`)}
                             </span>
                           )}
                           {item.licensePlate && (
                             <>
                               <span>•</span>
                               <span className="bg-slate-200 text-slate-800 font-bold px-1.5 py-0.2 rounded text-[10px]">
-                                Biển số: {item.licensePlate}
+                                {locale === 'en' ? 'Plate' : 'Biển số'}: {item.licensePlate}
                               </span>
                             </>
                           )}
                         </div>
                       ) : isBicycle ? (
                         <div className="mt-1 text-slate-600 flex items-center gap-2 flex-wrap text-[11px]">
-                          <span>Số lượng: {quantity ?? 'chưa rõ'} xe</span>
+                          <span>
+                            {locale === 'en'
+                              ? `Qty: ${quantity ?? 'unknown'} vehicle(s)`
+                              : `Số lượng: ${quantity ?? 'chưa rõ'} xe`}
+                          </span>
                           <span className="text-slate-300">•</span>
-                          <span>Gửi hầm xe</span>
+                          <span>{locale === 'en' ? 'Cargo hold' : 'Gửi hầm xe'}</span>
                           {actualW !== null && (
                             <span>
-                              • {actualW} kg/kiện • {quantity === null ? 'chưa rõ khối lượng tổng' : `${actualW * quantity} kg tổng`}
+                              • {actualW} {locale === 'en' ? 'kg/pkg' : 'kg/kiện'} •{' '}
+                              {quantity === null
+                                ? (locale === 'en' ? 'unknown total weight' : 'chưa rõ khối lượng tổng')
+                                : (locale === 'en' ? `${actualW * quantity} kg total` : `${actualW * quantity} kg tổng`)}
                             </span>
                           )}
                         </div>
                       ) : (
                         <div className="mt-1 text-slate-600 flex items-center gap-2 flex-wrap text-[11px]">
-                          <span>Số lượng: {quantity ?? 'chưa rõ'} kiện</span>
+                          <span>
+                            {locale === 'en'
+                              ? `Qty: ${quantity ?? 'unknown'} pkg(s)`
+                              : `Số lượng: ${quantity ?? 'chưa rõ'} kiện`}
+                          </span>
                           <span>•</span>
-                          {actualW === null
-                            ? <span>Chưa có khối lượng</span>
-                            : <span>Khối lượng: {actualW} kg/kiện • {quantity === null ? 'chưa rõ khối lượng tổng' : `${actualW * quantity} kg tổng`}</span>}
+                          {actualW === null ? (
+                            <span>{locale === 'en' ? 'Weight not specified' : 'Chưa có khối lượng'}</span>
+                          ) : (
+                            <span>
+                              {locale === 'en' ? 'Weight' : 'Khối lượng'}: {actualW} {locale === 'en' ? 'kg/pkg' : 'kg/kiện'} •{' '}
+                              {quantity === null
+                                ? (locale === 'en' ? 'unknown total weight' : 'chưa rõ khối lượng tổng')
+                                : (locale === 'en' ? `${actualW * quantity} kg total` : `${actualW * quantity} kg tổng`)}
+                            </span>
+                          )}
                           {item.length && item.width && item.height && (
                             <>
                               <span>•</span>
@@ -2067,7 +2119,7 @@ function PaymentContent() {
 
                       {actualW !== null && volW > actualW && (
                         <p className="mt-1 text-[10px] text-accent font-semibold bg-accent/10 px-1.5 py-0.5 rounded inline-block">
-                          Tính cước: {volW}kg quy đổi
+                          {locale === 'en' ? `Billed: ${volW}kg volumetric` : `Tính cước: ${volW}kg quy đổi`}
                         </p>
                       )}
 
@@ -2080,7 +2132,7 @@ function PaymentContent() {
 
                     <div className="text-right shrink-0">
                       <span className="text-slate-500 font-semibold">
-                        Cước tính chung theo đơn
+                        {locale === 'en' ? 'Order-level freight fee' : 'Cước tính chung theo đơn'}
                       </span>
                     </div>
                   </div>
@@ -2091,7 +2143,7 @@ function PaymentContent() {
             <div className="pt-3 border-t border-slate-100 flex items-center justify-between shrink-0">
               <div>
                 <span className="text-[11px] text-slate-500 font-medium block">
-                  Cước hàng theo đơn
+                  {t('cargoFee')}
                 </span>
                 <strong className={`${cargoFeeClassName} font-extrabold text-sm`}>
                   {cargoFeeText}
@@ -2102,7 +2154,7 @@ function PaymentContent() {
                 onClick={() => setShowCargoDetailModal(false)}
                 className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold transition-colors cursor-pointer"
               >
-                Đóng
+                {tCommon('close')}
               </button>
             </div>
           </div>
@@ -2118,7 +2170,7 @@ export default function PaymentPage() {
       <Suspense
         fallback={
           <div className="min-h-screen flex items-center justify-center bg-slate-50">
-            Tổng thanh toán...
+            ...
           </div>
         }
       >

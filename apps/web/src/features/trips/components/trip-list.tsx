@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useId, useRef } from 'react';
+import { useState, useEffect, useLayoutEffect, useId, useRef } from 'react';
 import {
   Filter,
   ChevronDown,
@@ -57,7 +57,22 @@ const EMPTY_META = {
   totalPages: 0,
 };
 
-function mapApiToTrip(item: ApiTrip): Trip {
+type DurationLabels = {
+  notUpdated: string;
+  hours: string;
+  minutes: string;
+};
+
+const DEFAULT_DURATION_LABELS: DurationLabels = {
+  notUpdated: 'Chưa cập nhật',
+  hours: 'giờ',
+  minutes: 'phút',
+};
+
+function mapApiToTrip(
+  item: ApiTrip,
+  durationLabels: DurationLabels = DEFAULT_DURATION_LABELS,
+): Trip {
   const depDate = new Date(item.departureTime);
   const arrDate = item.arrivalTime ? new Date(item.arrivalTime) : null;
   const duration = item.route.durationMinutes;
@@ -74,10 +89,10 @@ function mapApiToTrip(item: ApiTrip): Trip {
       : '—',
     duration:
       duration === null
-        ? 'Chưa cập nhật'
+        ? durationLabels.notUpdated
         : mins > 0
-          ? `${hrs} giờ ${mins} phút`
-          : `${hrs} giờ`,
+          ? `${hrs} ${durationLabels.hours} ${mins} ${durationLabels.minutes}`
+          : `${hrs} ${durationLabels.hours}`,
     vehicleType: item.vehicle.type,
     price: item.price ?? Number.NaN,
     availableSeats: item.availableSeats,
@@ -121,6 +136,7 @@ async function fetchTripsByRoute(
     toStationId?: number;
     fromAreaId?: number;
     toAreaId?: number;
+    durationLabels?: DurationLabels;
   },
 ): Promise<TripPage> {
   if (
@@ -150,12 +166,16 @@ async function fetchTripsByRoute(
       toAreaId: options?.toAreaId,
     }),
   );
-  const upcomingTrips = filterUpcomingTrips(response.data.map(mapApiToTrip));
+  const mappedTrips = response.data.map((item) =>
+    mapApiToTrip(item, options?.durationLabels),
+  );
+  const upcomingTrips = filterUpcomingTrips(mappedTrips);
+  const filteredOutCount = mappedTrips.length - upcomingTrips.length;
   return {
     trips: upcomingTrips,
     meta: {
       ...response.meta,
-      totalItems: Math.min(response.meta.totalItems, upcomingTrips.length),
+      totalItems: Math.max(0, response.meta.totalItems - filteredOutCount),
     },
     fromSubAreas: response.fromSubAreas,
     toSubAreas: response.toSubAreas,
@@ -551,13 +571,13 @@ export function TripList() {
 
   const outboundDateFormatted = formatDateLabel(date);
   const outboundLabel = outboundDateFormatted
-    ? `Ngày đi: ${outboundDateFormatted}`
-    : 'Ngày đi';
+    ? t('outboundDateLabel', { date: outboundDateFormatted })
+    : t('outboundDateEmpty');
 
   const returnDateFormatted = formatDateLabel(returnDate);
   const returnLabel = returnDateFormatted
-    ? `Ngày về: ${returnDateFormatted}`
-    : 'Ngày về';
+    ? t('returnDateLabel', { date: returnDateFormatted })
+    : t('returnDateEmpty');
 
   // Route key: changes when from/to/date change → used to auto-reset selections
   const routeKey = JSON.stringify([origin, destination, date, returnDate, tripType || 'one-way', fromAreaId, toAreaId,
@@ -597,8 +617,15 @@ export function TripList() {
     setActiveTabKeyed({ key: routeKey, tab });
   }
 
-  const outboundSearchKey = `${origin}\u0000${destination}\u0000${date}\u0000${sort}\u0000${query}\u0000${vehicleType}\u0000${timeRange}\u0000${operator}\u0000${fromAreaId || ''}\u0000${toAreaId || ''}`;
-  const returnSearchKey = `${destination}\u0000${origin}\u0000${returnDate}\u0000${sort}\u0000${query}\u0000${vehicleType}\u0000${timeRange}\u0000${operator}`;
+  const outboundSearchKey = JSON.stringify([origin, destination, date, sort, query, vehicleType, timeRange, operator,
+    fromAreaId, toAreaId, fromLocationId, toLocationId, fromStationId, toStationId]);
+  const returnSearchKey = JSON.stringify([destination, origin, returnDate, date, sort, query, vehicleType, timeRange, operator,
+    toAreaId, fromAreaId, toLocationId, fromLocationId, toStationId, fromStationId, isRoundTrip]);
+  const durationLabels: DurationLabels = {
+    notUpdated: t('durationNotUpdated'),
+    hours: t('hours'),
+    minutes: t('minutes'),
+  };
   const outboundPage =
     outboundPageState.searchKey === outboundSearchKey
       ? outboundPageState.page
@@ -606,10 +633,24 @@ export function TripList() {
   const returnPage =
     returnPageState.searchKey === returnSearchKey ? returnPageState.page : 1;
 
+  const outboundGeneration = useRef(0);
+  const returnGeneration = useRef(0);
+  useLayoutEffect(() => {
+    outboundGeneration.current += 1;
+    return () => { outboundGeneration.current += 1; };
+  }, [outboundSearchKey, retryCount]);
+  useLayoutEffect(() => {
+    returnGeneration.current += 1;
+    return () => { returnGeneration.current += 1; };
+  }, [returnSearchKey, retryCount]);
+
   // Fetch outbound trips
   useEffect(() => {
     let ignore = false;
+    const generation = outboundGeneration.current;
+    const isCurrent = () => !ignore && generation === outboundGeneration.current;
     const fetchOutboundTrips = async () => {
+      setLoadingMoreOutbound(false);
       setLoadingOutbound(true);
       setErrorOutbound('');
       try {
@@ -630,9 +671,10 @@ export function TripList() {
             toStationId,
             fromAreaId,
             toAreaId,
+            durationLabels,
           },
         );
-        if (ignore) return;
+        if (!isCurrent()) return;
         setOutboundTrips(response.trips);
         setOutboundMeta(response.meta);
         if (response.fromSubAreas || response.toSubAreas) {
@@ -643,14 +685,14 @@ export function TripList() {
         }
         setOutboundPageState({ searchKey: outboundSearchKey, page: 1 });
       } catch (error) {
-        if (ignore) return;
+        if (!isCurrent()) return;
         setOutboundTrips([]);
         setOutboundMeta(EMPTY_META);
         setErrorOutbound(
-          error instanceof Error ? error.message : 'Không thể tải chuyến xe',
+          error instanceof Error ? error.message : t('loadError'),
         );
       } finally {
-        if (!ignore) setLoadingOutbound(false);
+        if (isCurrent()) setLoadingOutbound(false);
       }
     };
     void fetchOutboundTrips();
@@ -682,7 +724,10 @@ export function TripList() {
       return;
     }
     let ignore = false;
+    const generation = returnGeneration.current;
+    const isCurrent = () => !ignore && generation === returnGeneration.current;
     const fetchReturnTrips = async () => {
+      setLoadingMoreReturn(false);
       setLoadingReturn(true);
       setErrorReturn('');
       try {
@@ -696,20 +741,29 @@ export function TripList() {
           vehicleType,
           timeRange,
           operator,
+          {
+            fromLocationId: toLocationId,
+            toLocationId: fromLocationId,
+            fromStationId: toStationId,
+            toStationId: fromStationId,
+            fromAreaId: toAreaId,
+            toAreaId: fromAreaId,
+            durationLabels,
+          },
         );
-        if (ignore) return;
+        if (!isCurrent()) return;
         setReturnTrips(response.trips);
         setReturnMeta(response.meta);
         setReturnPageState({ searchKey: returnSearchKey, page: 1 });
       } catch (error) {
-        if (ignore) return;
+        if (!isCurrent()) return;
         setReturnTrips([]);
         setReturnMeta(EMPTY_META);
         setErrorReturn(
-          error instanceof Error ? error.message : 'Không thể tải chuyến xe',
+          error instanceof Error ? error.message : t('loadError'),
         );
       } finally {
-        if (!ignore) setLoadingReturn(false);
+        if (isCurrent()) setLoadingReturn(false);
       }
     };
     void fetchReturnTrips();
@@ -728,6 +782,12 @@ export function TripList() {
     timeRange,
     operator,
     retryCount,
+    fromLocationId,
+    toLocationId,
+    fromStationId,
+    toStationId,
+    fromAreaId,
+    toAreaId,
   ]);
 
   const effectiveActiveTab = isRoundTrip ? activeTab : 'outbound';
@@ -749,7 +809,7 @@ export function TripList() {
     effectiveActiveTab === 'outbound'
       ? errorOutbound
       : isDateOrderInvalid
-        ? 'Ngày đi không được lớn hơn ngày về'
+        ? t('errReturnDateBeforeDepart')
         : errorReturn;
   const activeMeta =
     effectiveActiveTab === 'outbound' ? outboundMeta : returnMeta;
@@ -857,15 +917,14 @@ export function TripList() {
 
   const loadingMore =
     effectiveActiveTab === 'outbound' ? loadingMoreOutbound : loadingMoreReturn;
-  const hasMore =
-    activeTrips.length < activeMeta.totalItems &&
-    currentPage < activeMeta.totalPages;
+  const hasMore = currentPage < activeMeta.totalPages;
 
   async function handleLoadMore() {
     if (effectiveActiveTab === 'outbound') {
       if (loadingMoreOutbound || outboundPage >= outboundMeta.totalPages)
         return;
       const nextPage = outboundPage + 1;
+      const generation = outboundGeneration.current;
       setLoadingMoreOutbound(true);
       try {
         const response = await fetchTripsByRoute(
@@ -885,19 +944,22 @@ export function TripList() {
             toStationId,
             fromAreaId,
             toAreaId,
+            durationLabels,
           },
         );
+        if (generation !== outboundGeneration.current) return;
         setOutboundTrips((prev) => [...prev, ...response.trips]);
         setOutboundMeta(response.meta);
         setOutboundPageState({ searchKey: outboundSearchKey, page: nextPage });
       } catch {
         // preserve current trips on error
       } finally {
-        setLoadingMoreOutbound(false);
+        if (generation === outboundGeneration.current) setLoadingMoreOutbound(false);
       }
     } else {
       if (loadingMoreReturn || returnPage >= returnMeta.totalPages) return;
       const nextPage = returnPage + 1;
+      const generation = returnGeneration.current;
       setLoadingMoreReturn(true);
       try {
         const response = await fetchTripsByRoute(
@@ -910,14 +972,24 @@ export function TripList() {
           vehicleType,
           timeRange,
           operator,
+          {
+            fromLocationId: toLocationId,
+            toLocationId: fromLocationId,
+            fromStationId: toStationId,
+            toStationId: fromStationId,
+            fromAreaId: toAreaId,
+            toAreaId: fromAreaId,
+            durationLabels,
+          },
         );
+        if (generation !== returnGeneration.current) return;
         setReturnTrips((prev) => [...prev, ...response.trips]);
         setReturnMeta(response.meta);
         setReturnPageState({ searchKey: returnSearchKey, page: nextPage });
       } catch {
         // preserve current trips on error
       } finally {
-        setLoadingMoreReturn(false);
+        if (generation === returnGeneration.current) setLoadingMoreReturn(false);
       }
     }
   }

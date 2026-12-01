@@ -2145,6 +2145,31 @@ export const OneWayBooking: React.FC<OneWayBookingProps> = ({
                   </strong>
                 </div>
 
+                {totalSurchargePerSeat > 0 && selectedSeats.length > 0 && (
+                  <>
+                    {pickupSurcharge > 0 && (
+                      <div className="flex justify-between gap-3">
+                        <span className="text-slate-500 font-semibold">
+                          {t('pickupSurchargeWithCount', { count: selectedSeats.length })}
+                        </span>
+                        <strong className="text-slate-800">
+                          +{formatMoney(pickupSurcharge * selectedSeats.length)}
+                        </strong>
+                      </div>
+                    )}
+                    {dropoffSurcharge > 0 && (
+                      <div className="flex justify-between gap-3">
+                        <span className="text-slate-500 font-semibold">
+                          {t('dropoffSurchargeWithCount', { count: selectedSeats.length })}
+                        </span>
+                        <strong className="text-slate-800">
+                          +{formatMoney(dropoffSurcharge * selectedSeats.length)}
+                        </strong>
+                      </div>
+                    )}
+                  </>
+                )}
+
                 {promotionQuote && Number(promotionQuote.discountAmount) > 0 && (
                   <div className="flex justify-between gap-3 text-emerald-700">
                     <span className="font-semibold flex items-center gap-1">
