@@ -140,7 +140,7 @@ describe('Admin Customers API (Feature 06.1)', () => {
       expect(response.body.error).toBe('ACCESS_TOKEN_INVALID');
     });
 
-    it('rejects platform SUPER_ADMIN without tenant principal role with 403', async () => {
+    it('allows an authorized platform SUPER_ADMIN to read customers without a tenant filter', async () => {
       testPrincipal = {
         taiKhoanId: 99,
         sessionId: 'super-session',
@@ -149,12 +149,15 @@ describe('Admin Customers API (Feature 06.1)', () => {
         nhanVienId: null,
         nhaXeId: null,
       };
+      mockPrisma.khachHang.count.mockResolvedValue(0);
+      mockPrisma.khachHang.findMany.mockResolvedValue([]);
 
       const response = await request(app.getHttpServer())
         .get('/api/v1/customers')
-        .expect(403);
+        .expect(200);
 
-      expect(response.body.error).toBe('ROLE_FORBIDDEN');
+      expect(response.body.data).toEqual([]);
+      expect(mockPrisma.khachHang.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { AND: [] } }));
     });
 
     it('rejects customer role accounts with 403', async () => {
@@ -407,7 +410,7 @@ describe('Admin Customers API (Feature 06.1)', () => {
           dateOfBirth: '15-05-1995',
           gender: null,
           address: null,
-          citizenId: '079195000001',
+          citizenId: '********0001',
           loyaltyPoints: 150,
           account: {
             accountId: 201,
@@ -439,6 +442,18 @@ describe('Admin Customers API (Feature 06.1)', () => {
 
       // No sensitive fields leaked
       expect(response.body.data.matKhau).toBeUndefined();
+      expect(response.body.data.account.matKhau).toBeUndefined();
+    });
+
+    it('allows platform detail read without masking citizen ID or adding tenant conditions', async () => {
+      testPrincipal = {
+        taiKhoanId: 99, sessionId: 'super-session', roles: ['SUPER_ADMIN'],
+        permissions: ['customer:read'], nhanVienId: null, nhaXeId: null,
+      };
+      mockPrisma.khachHang.findFirst.mockResolvedValue(mockCustomer);
+      const response = await request(app.getHttpServer()).get('/api/v1/customers/101').expect(200);
+      expect(response.body.data.citizenId).toBe('079195000001');
+      expect(mockPrisma.khachHang.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { khachHangId: 101 } }));
       expect(response.body.data.account.matKhau).toBeUndefined();
     });
 
@@ -1184,6 +1199,45 @@ describe('Admin Customers API (Feature 06.1)', () => {
   });
 
   describe('PATCH /api/v1/customers/:id/status (Update Account Status)', () => {
+    it('rejects a tenant permanent lock before any account or session writes', async () => {
+      const response = await request(app.getHttpServer())
+        .patch('/api/v1/customers/101/status')
+        .send({ status: 'BI_KHOA', reason: 'Khóa tài khoản toàn hệ thống' })
+        .expect(403);
+      expect(response.body.error).toBe('FORBIDDEN_GLOBAL_LOCK');
+      expect(mockPrisma.khachHang.findFirst).not.toHaveBeenCalled();
+      expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it('allows an authorized Super Admin permanent lock and revokes active sessions atomically', async () => {
+      testPrincipal = {
+        taiKhoanId: 99, sessionId: 'super-session', roles: ['SUPER_ADMIN'],
+        permissions: ['customer:read', 'customer:update_status'], nhanVienId: null, nhaXeId: null,
+      };
+      mockPrisma.khachHang.findFirst.mockResolvedValue(mockCustomer);
+      const tx = {
+        taiKhoan: {
+          update: vi.fn().mockResolvedValue(mockCustomer.taiKhoan),
+          findUnique: vi.fn().mockResolvedValue({ taiKhoanId: 201, trangThai: 'BI_KHOA', updatedAt: NOW }),
+        },
+        phienDangNhap: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
+      };
+      mockPrisma.$transaction.mockImplementation(async (callback: (transaction: typeof tx) => unknown) => callback(tx));
+      const response = await request(app.getHttpServer())
+        .patch('/api/v1/customers/101/status')
+        .send({ status: 'BI_KHOA', reason: 'Vi phạm nghiêm trọng chính sách' })
+        .expect(200);
+      expect(response.body.data).toMatchObject({ accountStatus: 'BI_KHOA', lockedUntil: null, lockReason: 'Vi phạm nghiêm trọng chính sách' });
+      expect(mockPrisma.khachHang.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { khachHangId: 101 } }));
+      expect(tx.taiKhoan.update).toHaveBeenCalledWith({
+        where: { taiKhoanId: 201 },
+        data: { trangThai: 'BI_KHOA', khoaDenNgay: null, lyDoKhoa: 'Vi phạm nghiêm trọng chính sách' },
+      });
+      expect(tx.phienDangNhap.updateMany).toHaveBeenCalledWith({
+        where: { taiKhoanId: 201, thuHoiLuc: null, hetHanLuc: { gt: NOW } }, data: { thuHoiLuc: NOW },
+      });
+    });
+
     it('updates customer account status to TAM_KHOA successfully', async () => {
       mockPrisma.khachHang.findFirst.mockResolvedValue(mockCustomer);
       mockPrisma.$transaction.mockImplementation(async (cb: (tx: any) => unknown) =>

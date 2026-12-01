@@ -20,6 +20,13 @@ Consumer Customer Web có thể tiếp tục gửi Bearer token mà không thêm
 - Nếu chặng sau tạm lỗi sau khi chặng trước đã commit, gửi lại chính callback đó phải hoàn tất phần còn lại. Replay sau khi hoàn tất phải trả thành công và không tạo payment/history trùng.
 - Không giữ transaction database mở qua cuộc gọi tới provider. Test sử dụng callback được ký bằng secret QA, không gọi thanh toán thật.
 
+## Quyền Admin và consumer
+
+- Khách hàng: `customer:read` cho tenant và platform; tenant chỉ thấy dữ liệu trong nhà xe và CCCD được che. `customer:update_status` cho phép khóa tạm; khóa vĩnh viễn chỉ dành cho platform có quyền này. Backend từ chối tenant khóa vĩnh viễn trước khi ghi dữ liệu.
+- Đánh giá: `review:read` cho phép đọc trong phạm vi tenant hoặc toàn hệ thống với platform; phản hồi và ẩn/hiện đều cần `review:moderate`. Sidebar, route guard và nút thao tác dùng cùng quyền tương ứng; API vẫn là nơi kiểm tra quyết định.
+- Kho tri thức AI: controller yêu cầu vai trò `SUPER_ADMIN` hoặc `NHA_XE_ADMIN`, không dùng `chat:read`/`chat:manage` làm điều kiện thay thế. Nhân viên CSKH có quyền chat không được mở route này; quản trị nhà xe vẫn có thể truy cập khi quyền chat bị gỡ.
+- Phiên đang kiểm tra hoặc chưa đăng nhập không được hiển thị thao tác quản lý đánh giá.
+
 ## Migration index
 
 Migration `20261202010000_add_order_booking_query_indexes` bổ sung ba index schema đã khai báo:

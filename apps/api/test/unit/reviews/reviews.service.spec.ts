@@ -6,8 +6,13 @@ import {
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReviewsService } from '../../../src/reviews/reviews.service.js';
 import type { PrismaService } from '../../../src/prisma/prisma.service.js';
+import type { AuthPrincipal } from '../../../src/auth/tokens/auth-principal.js';
 
 describe('ReviewsService', () => {
+  const tenantPrincipal: AuthPrincipal = {
+    taiKhoanId: 1, sessionId: 'review-admin-session', roles: ['NHA_XE_ADMIN'],
+    permissions: ['review:read', 'review:moderate'], nhanVienId: 1, nhaXeId: 2,
+  };
   const customer = { khachHangId: 10 };
   const mockTrip = {
     chuyenXeId: 101,
@@ -372,7 +377,7 @@ describe('ReviewsService', () => {
         service.updateAdminReviewStatus(
           1,
           { status: 'DA_AN' },
-          { taiKhoanId: 1, vaiTro: 'ADMIN', nhaXeId: 2 } as any,
+          tenantPrincipal,
         ),
       ).rejects.toThrow(ForbiddenException);
     });
@@ -395,7 +400,7 @@ describe('ReviewsService', () => {
       const result = await service.replyAdminReview(
         1,
         { reply: 'Cảm ơn quý khách đã tin tưởng nhà xe!' },
-        { taiKhoanId: 1, vaiTro: 'ADMIN', nhaXeId: 2 } as any,
+        tenantPrincipal,
       );
 
       expect(result.data.reply?.content).toBe('Cảm ơn quý khách đã tin tưởng nhà xe!');
@@ -421,7 +426,7 @@ describe('ReviewsService', () => {
       const result = await service.replyAdminReview(
         1,
         { reply: '' },
-        { taiKhoanId: 1, vaiTro: 'ADMIN', nhaXeId: 2 } as any,
+        tenantPrincipal,
       );
 
       expect(result.data.reply).toBeNull();
@@ -438,7 +443,7 @@ describe('ReviewsService', () => {
         service.replyAdminReview(
           1,
           { reply: 'Phản hồi trái phép' },
-          { taiKhoanId: 1, vaiTro: 'ADMIN', nhaXeId: 2 } as any,
+          tenantPrincipal,
         ),
       ).rejects.toThrow(ForbiddenException);
     });

@@ -121,7 +121,11 @@ export type PlatformAdminPermission =
   | 'bus-company:update'
   | 'admin-account:read'
   | 'admin-account:create'
-  | 'admin-account:update';
+  | 'admin-account:update'
+  | 'customer:read'
+  | 'customer:update_status'
+  | 'review:read'
+  | 'review:moderate';
 
 export type AdminOperationSection =
   (typeof ADMIN_OPERATION_SECTIONS)[number]['section'];
@@ -222,10 +226,7 @@ export function canAccessAiKnowledge(session: AdminSession | null): boolean {
   const scope = getAdminAccessScope(session);
   if (scope === 'platform') return true;
   if (scope === 'tenant') {
-    return (
-      session.permissions.includes('chat:read') ||
-      session.permissions.includes('chat:manage')
-    );
+    return session.roles.includes('NHA_XE_ADMIN');
   }
   return false;
 }
@@ -278,6 +279,8 @@ export function getRequiredPlatformAdminPermissions(
 ): readonly PlatformAdminPermission[] | null {
   if (matchesPath(pathname, '/bus-companies')) return ['bus-company:read'];
   if (matchesPath(pathname, '/admin-accounts')) return ['admin-account:read'];
+  if (matchesPath(pathname, '/customers')) return ['customer:read'];
+  if (matchesPath(pathname, '/reviews')) return ['review:read'];
   return null;
 }
 

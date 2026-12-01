@@ -147,6 +147,7 @@ export function ReviewsManagement() {
     refresh,
     resetFilters,
     isSuperAdmin,
+    canModerate,
   } = useReviews();
 
   const isFiltered = Boolean(
@@ -484,7 +485,7 @@ export function ReviewsManagement() {
                           {/* Actions */}
                           <TableCell className="align-top text-right whitespace-nowrap">
                             <div className="flex items-center justify-end gap-1">
-                              {!isSuperAdmin && (
+                              {canModerate && (
                                 <Button
                                   aria-label={tReviews('replyToReview', {
                                     name: review.customer.fullName,
@@ -500,7 +501,7 @@ export function ReviewsManagement() {
                                 </Button>
                               )}
 
-                              {isSuperAdmin && (
+                              {canModerate && (
                                 review.status === 'HIEN_THI' ? (
                                   <Button
                                     aria-label={tReviews('hideReviewOf', {

@@ -36,6 +36,17 @@ function makeTenantSession(permissions: string[]) {
 }
 
 describe('Customer permissions and navigation gating', () => {
+  it.each([false, true])('gates platform customer navigation on customer:read, granted=%s', (granted) => {
+    setAdminTestSession({ status: 'authenticated', session: {
+      accountId: 1, fullName: 'Super Admin', phoneNumber: '+84900000001', email: 'admin@vexgo.test',
+      roles: ['SUPER_ADMIN'], permissions: granted ? ['customer:read'] : [], employee: null, busCompanyId: null,
+    } });
+    render(<SuperAdminLayout activeSection="customers"><div>Nội dung kiểm thử</div></SuperAdminLayout>);
+    const link = screen.queryByRole('link', { name: /khách hàng/i });
+    expect(Boolean(link)).toBe(granted);
+    if (granted) expect(link?.getAttribute('href')).toBe('/customers');
+  });
+
   afterEach(() => {
     cleanup();
   });
