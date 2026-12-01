@@ -3,10 +3,11 @@ import { enqueuePushNotice } from './push-outbox.js';
 
 export interface CustomerNotice {
   eventKey: string;
+  category?: string;
   customerId: number | null;
   email: string | null | undefined;
-  bookingId: number;
-  ticketId: number;
+  bookingId?: number | null;
+  ticketId?: number | null;
   title: string;
   content: string;
 }
@@ -16,15 +17,19 @@ export async function enqueueCustomerNotice(
   tx: Prisma.TransactionClient,
   notice: CustomerNotice,
 ) {
-  if (notice.customerId !== null) {
+  const category = notice.category ?? 'TRIP';
+  if (
+    notice.customerId !== null &&
+    typeof tx.thongBao?.upsert === 'function'
+  ) {
     const notification = await tx.thongBao.upsert({
       where: { eventKey: notice.eventKey },
       update: {},
       create: {
         eventKey: notice.eventKey,
-        category: 'TRIP',
-        bookingId: notice.bookingId,
-        ticketId: notice.ticketId,
+        category,
+        bookingId: notice.bookingId ?? null,
+        ticketId: notice.ticketId ?? null,
         tieuDe: notice.title,
         noiDung: notice.content,
         thoiGian: new Date(),
@@ -43,7 +48,11 @@ export async function enqueueCustomerNotice(
     );
   }
   const email = notice.email?.trim();
-  if (email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (
+    email &&
+    /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) &&
+    typeof tx.emailThongBao?.upsert === 'function'
+  ) {
     await tx.emailThongBao.upsert({
       where: { eventKey: notice.eventKey },
       update: {},
@@ -51,7 +60,7 @@ export async function enqueueCustomerNotice(
         eventKey: notice.eventKey,
         nguoiNhan: email,
         tieuDe: notice.title,
-        noiDung: `${notice.content}\n\nMở VexGo để xem trạng thái vé mới nhất.`,
+        noiDung: `${notice.content}\n\n${category === 'SHIPMENT' ? 'Mở VexGo để xem trạng thái đơn gửi hàng mới nhất.' : 'Mở VexGo để xem trạng thái vé mới nhất.'}`,
       },
     });
   }

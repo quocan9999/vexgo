@@ -12,6 +12,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Prisma, TrangThaiPhieuGuiHang } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { lockPaymentOrder } from '../payments/payment-order-lock.js';
+import { enqueueCustomerNotice } from '../notifications/customer-notice.js';
 import { requireTenantPrincipal } from '../auth/tenant-scope.js';
 import { CargoPricingService } from '../cargo-pricing/cargo-pricing.service.js';
 import { CargoCapacityService } from '../cargo-capacity/cargo-capacity.service.js';
@@ -80,6 +81,8 @@ const SHIPMENT_CANCELLATION_SELECT = {
       donGiaoDichId: true,
       nhaXeId: true,
       trangThai: true,
+      khachHangId: true,
+      emailKhachHang: true,
       phieuDatVe: { select: { phieuDatVeId: true } },
       thanhToans: { select: { loaiGiaoDich: true, trangThai: true } },
     },
@@ -1348,6 +1351,29 @@ export class ShipmentsService {
           });
         }
 
+        await enqueueCustomerNotice(tx, {
+          eventKey: `shipment-created:${phieuGui.phieuGuiHangId}`,
+          category: 'SHIPMENT',
+          customerId: donGiaoDich.khachHangId,
+          email: donGiaoDich.emailKhachHang,
+          bookingId: null,
+          ticketId: null,
+          title: 'Tạo đơn gửi hàng thành công',
+          content: `Đơn gửi hàng ${phieuGui.maVanDon} đã được tạo thành công (${route.diemDi} → ${route.diemDen}). Tổng cước: ${Number(tongPhi).toLocaleString('vi-VN')}đ.`,
+        });
+        if (isCounterPaid) {
+          await enqueueCustomerNotice(tx, {
+            eventKey: `shipment-paid:${phieuGui.phieuGuiHangId}`,
+            category: 'SHIPMENT',
+            customerId: donGiaoDich.khachHangId,
+            email: donGiaoDich.emailKhachHang,
+            bookingId: null,
+            ticketId: null,
+            title: 'Thanh toán đơn gửi hàng thành công',
+            content: `Đơn gửi hàng ${phieuGui.maVanDon} đã được thanh toán tại quầy (${Number(tongPhi).toLocaleString('vi-VN')}đ).`,
+          });
+        }
+
         const result = {
           dropoffDeadline: legacyTrip
             ? null
@@ -2018,6 +2044,17 @@ export class ShipmentsService {
           taiKhoanId: principal?.taiKhoanId ?? null,
           ghiChu: cancelReason,
         },
+      });
+
+      await enqueueCustomerNotice(tx, {
+        eventKey: `shipment-cancelled:${shipment.phieuGuiHangId}`,
+        category: 'SHIPMENT',
+        customerId: shipment.donGiaoDich.khachHangId,
+        email: shipment.donGiaoDich.emailKhachHang,
+        bookingId: shipment.donGiaoDich.phieuDatVe?.phieuDatVeId ?? null,
+        ticketId: null,
+        title: 'Hủy đơn gửi hàng thành công',
+        content: `Đơn gửi hàng ${shipment.maVanDon} đã được hủy thành công.`,
       });
 
       const hasPaidBeforeCancel = shipment.donGiaoDich.thanhToans.some(

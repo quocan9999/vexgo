@@ -1,4 +1,5 @@
 import { enqueuePaymentConfirmation } from '../notifications/payment-confirmation.js';
+import { enqueueCustomerNotice } from '../notifications/customer-notice.js';
 import {
   BadRequestException,
   ConflictException,
@@ -1978,7 +1979,19 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
               where: { thanhToanId: payment.thanhToanId },
               data: { laQuyetToanHopLe: true },
             });
-            
+            if (totalPaid.greaterThanOrEqualTo(due)) {
+              await enqueueCustomerNotice(tx, {
+                eventKey: `shipment-paid:${shipment.phieuGuiHangId}`,
+                category: 'SHIPMENT',
+                customerId: currentOrder.khachHangId,
+                email: currentOrder.emailKhachHang,
+                bookingId: null,
+                ticketId: null,
+                title: 'Thanh toán đơn gửi hàng thành công',
+                content: `Đơn gửi hàng ${shipment.maVanDon} đã được thanh toán thành công (${Number(currentOrder.tongTien).toLocaleString('vi-VN')}đ).`,
+              });
+            }
+
             return 'settled';
           }
 
@@ -2020,6 +2033,16 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
           await tx.thanhToan.update({
             where: { thanhToanId: payment.thanhToanId },
             data: { laQuyetToanHopLe: true },
+          });
+          await enqueueCustomerNotice(tx, {
+            eventKey: `shipment-paid:${shipment.phieuGuiHangId}`,
+            category: 'SHIPMENT',
+            customerId: currentOrder.khachHangId,
+            email: currentOrder.emailKhachHang,
+            bookingId: null,
+            ticketId: null,
+            title: 'Thanh toán đơn gửi hàng thành công',
+            content: `Đơn gửi hàng ${shipment.maVanDon} đã được thanh toán thành công (${Number(currentOrder.tongTien).toLocaleString('vi-VN')}đ).`,
           });
           return 'settled';
         },
