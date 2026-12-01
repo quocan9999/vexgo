@@ -177,7 +177,7 @@ export async function getShipmentRateRouteOptions(
   return routes.map((route) => ({
     id: route.routeId,
     code: route.code,
-    label: `${route.origin} → ${route.destination} (${route.code})`,
+    label: `${route.origin} → ${route.destination}`,
     description: `${route.origin} → ${route.destination}`,
   }));
 }

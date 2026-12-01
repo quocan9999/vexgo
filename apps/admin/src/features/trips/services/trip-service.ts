@@ -366,7 +366,7 @@ export async function getTripRouteOptions(
 
   return allRoutes.map((route) => ({
     id: route.routeId,
-    label: `${route.code} — ${route.origin} → ${route.destination}`,
+    label: `${route.origin} → ${route.destination}`,
   }));
 }
 

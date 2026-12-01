@@ -736,7 +736,7 @@ export function TripWorkspace({
                                 : tTrips('stopRestBadge')}
                           </Badge>
                           <span className="truncate font-medium text-foreground">
-                            {stop.diemDonTra?.tenDiem ?? `#${stop.diemDonTraId}`}
+                            {stop.diemDonTra?.tenDiem ?? tTrips('unknownStation')}
                           </span>
                           {stop.phuPhi > 0 && (
                             <span className="admin-data-mono text-[11px] text-muted-foreground">

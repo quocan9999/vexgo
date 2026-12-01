@@ -214,7 +214,7 @@ export async function getBusCompanyFilterOptions(
   );
   return [firstPage, ...remainingPages].flatMap((page) => page.data).map((company) => ({
     id: company.busCompanyId,
-    label: `${company.name} (${company.code})`,
+    label: company.name,
   }));
 }
 

@@ -242,7 +242,7 @@ export function CustomerWorkspace({ customerId }: { customerId: number }) {
         { label: tCustomers('eyebrow'), href: '/customers' },
         {
           label: customer
-            ? `${customer.fullName} (${customer.customerCode})`
+            ? customer.fullName
             : tCustomers('workspaceEyebrow'),
         },
       ]}

@@ -271,7 +271,7 @@ export function FarePriceWorkspace({
         { label: tFare('farePricesTitle'), href: '/fare-prices' },
         {
           label: farePrice
-            ? `${farePrice.route.code} (${farePrice.vehicleType.name})`
+            ? `${farePrice.route.origin} → ${farePrice.route.destination} (${farePrice.vehicleType.name})`
             : `${tFare('resourceLabel')} #${farePriceId}`,
         },
       ]}

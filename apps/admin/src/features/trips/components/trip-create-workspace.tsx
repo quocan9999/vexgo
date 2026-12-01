@@ -460,7 +460,7 @@ export function TripCreateWorkspace() {
                               <div className="min-w-0 space-y-1">
                                 <div className="flex items-center gap-2 flex-wrap">
                                   <span className="font-semibold text-sm">
-                                    {stop.diemDonTra?.tenDiem ?? `Trạm #${stop.diemDonTraId}`}
+                                    {stop.diemDonTra?.tenDiem ?? tTrips('unknownStation')}
                                   </span>
                                   <Badge
                                     variant={

@@ -133,8 +133,6 @@ export function ShipmentRateFormDialog({
       id: `route-${route.id}`,
       value: String(route.id),
       label: route.label,
-      badge: route.code,
-      description: route.description,
     }));
   }, [options.routes]);
 

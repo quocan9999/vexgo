@@ -249,8 +249,9 @@ describe('ShipmentRatesManagement', () => {
     fireEvent.click(openRouteBtn);
 
     const routeOption = await screen.findByRole('option', {
-      name: /TP\.HCM → Đà Lạt \(SG-DL-01\)/i,
+      name: /TP\.HCM → Đà Lạt/i,
     });
+    expect(within(routeOption).queryByText('SG-DL-01')).toBeNull();
     fireEvent.click(routeOption);
 
     // Select cargo type
