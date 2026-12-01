@@ -1663,6 +1663,24 @@ export class ShipmentsService {
     now: Date,
     principalId: number | null,
   ) {
+    const isAttachedToTicketBooking = Boolean(shipment.donGiaoDich?.phieuDatVe);
+    const hasPaidBeforeCancel =
+      shipment.donGiaoDich?.trangThai === 'DA_THANH_TOAN' ||
+      (shipment.donGiaoDich?.thanhToans ?? []).some(
+        (payment) =>
+          payment.loaiGiaoDich !== 'HOAN_TIEN' &&
+          (payment.trangThai === 'THANH_CONG' ||
+            payment.trangThai === 'DA_THANH_TOAN'),
+      );
+
+    if (!isAttachedToTicketBooking && hasPaidBeforeCancel) {
+      throw new ConflictException({
+        error: 'PAID_SHIPMENT_PARTIAL_CANCEL_NOT_ALLOWED',
+        message:
+          'Đơn gửi hàng đã thanh toán không hỗ trợ hủy từng kiện. Vui lòng hủy toàn bộ đơn hoặc liên hệ nhà xe để được hỗ trợ.',
+      });
+    }
+
     // PARTIAL cancellation of selected items
     await tx.hinhAnhHangHoa.deleteMany({
       where: { hangHoaId: { in: effectiveItemIds } },
@@ -1682,8 +1700,8 @@ export class ShipmentsService {
       : now;
 
     let newBaseFee = new Prisma.Decimal(0);
-    let newServiceFee = new Prisma.Decimal(0);
-    let newTotalFee = new Prisma.Decimal(0);
+    let newServiceFee = shipment.phiDichVu;
+    let newTotalFee = newServiceFee;
 
     if (tuyenXeId && nhaXeId) {
       try {
@@ -1710,8 +1728,8 @@ export class ShipmentsService {
         );
 
         newBaseFee = pricing.baseFee;
-        newServiceFee = pricing.serviceFee;
-        newTotalFee = pricing.totalFee;
+        newServiceFee = shipment.phiDichVu;
+        newTotalFee = newBaseFee.plus(newServiceFee);
 
         await tx.chiTietCuocGuiHang.deleteMany({
           where: { phieuGuiHangId: shipment.phieuGuiHangId },
@@ -1731,10 +1749,11 @@ export class ShipmentsService {
       } catch {
         const remainingRatio =
           remainingItems.length / shipment.hangHoas.length;
-        newTotalFee = shipment.tongPhi
+        newBaseFee = shipment.cuocChinh
           .mul(remainingRatio)
           .toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP);
-        newBaseFee = newTotalFee;
+        newServiceFee = shipment.phiDichVu;
+        newTotalFee = newBaseFee.plus(newServiceFee);
       }
     }
 
@@ -1747,6 +1766,25 @@ export class ShipmentsService {
         updatedAt: now,
       },
     });
+
+    if (!isAttachedToTicketBooking) {
+      await tx.donGiaoDich.updateMany({
+        where: {
+          donGiaoDichId: shipment.donGiaoDich.donGiaoDichId,
+          trangThai: 'CHO_THANH_TOAN',
+        },
+        data: { tongTien: newTotalFee },
+      });
+
+      await tx.thanhToan.updateMany({
+        where: {
+          donGiaoDichId: shipment.donGiaoDich.donGiaoDichId,
+          loaiGiaoDich: { not: 'HOAN_TIEN' },
+          trangThai: { in: ['DANG_XU_LY', 'CHO_THANH_TOAN'] },
+        },
+        data: { soTien: newTotalFee },
+      });
+    }
 
     const itemsToRemove = shipment.hangHoas.filter((h) =>
       effectiveItemIds.includes(h.hangHoaId),

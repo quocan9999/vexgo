@@ -255,7 +255,7 @@ describe('CustomersService - Admin operations', () => {
           dateOfBirth: '29-02-2000',
           gender: 'NAM',
           address: '123 Đường Lê Lợi, TP.HCM',
-          citizenId: '079123456789',
+          citizenId: '********6789',
           loyaltyPoints: 25,
           account: {
             accountId: 42,
@@ -270,6 +270,19 @@ describe('CustomersService - Admin operations', () => {
           updatedAt: '2026-09-28T10:00:00.000Z',
         },
       });
+    });
+
+    it('returns unmasked citizenId for SUPER_ADMIN', async () => {
+      const superAdminPrincipal: AuthPrincipal = {
+        taiKhoanId: 1,
+        sessionId: 'super-sess',
+        roles: ['SUPER_ADMIN'],
+        permissions: [],
+        nhanVienId: null,
+        nhaXeId: null,
+      };
+      const result = await service.getAdminCustomerById(superAdminPrincipal, 12);
+      expect(result.data.citizenId).toBe('079123456789');
     });
 
     it('throws NotFoundException when customer is not found in tenant scope', async () => {
@@ -292,7 +305,7 @@ describe('CustomersService - Admin operations', () => {
       const result = await service.updateCustomerStatus(tenantPrincipal, 12, {
         status: 'TAM_KHOA',
         reason: 'Khách hàng có dấu hiệu đặt chỗ ảo nhiều lần',
-        lockedUntil: '20-11-2026',
+        lockedUntil: '20-11-2099',
       });
 
       expect(prisma.$transaction).toHaveBeenCalledOnce();
@@ -360,6 +373,15 @@ describe('CustomersService - Admin operations', () => {
       });
     });
 
+    it('throws ForbiddenException when non-SUPER_ADMIN attempts global BI_KHOA', async () => {
+      await expect(
+        service.updateCustomerStatus(tenantPrincipal, 12, {
+          status: 'BI_KHOA',
+          reason: 'Khóa vĩnh viễn trái phép',
+        }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
     it('throws NotFoundException when customer to update status does not exist', async () => {
       prisma.khachHang.findFirst.mockResolvedValueOnce(null);
 
@@ -367,7 +389,7 @@ describe('CustomersService - Admin operations', () => {
         service.updateCustomerStatus(tenantPrincipal, 999, {
           status: 'TAM_KHOA',
           reason: 'Lý do khóa tài khoản',
-          lockedUntil: '20-11-2026',
+          lockedUntil: '20-11-2099',
         }),
       ).rejects.toBeInstanceOf(NotFoundException);
     });

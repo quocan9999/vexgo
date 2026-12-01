@@ -1,3 +1,4 @@
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { JwtService } from '@nestjs/jwt';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -79,5 +80,107 @@ describe('TokenService createSession', () => {
           prisma as unknown as PrismaService,
         ),
     ).toThrow('JWT_ACCESS_SECRET must contain at least 32 characters');
+  });
+});
+
+describe('TokenService rotateRefreshToken', () => {
+  it('revokes all active sessions when a rotated or revoked refresh token is reused', async () => {
+    const jwtService = { signAsync: vi.fn() };
+    const tx = {
+      phienDangNhap: {
+        findUnique: vi.fn().mockResolvedValue({
+          phienDangNhapId: 10,
+          taiKhoanId: 42,
+          sessionId: 'sess-10',
+          thuHoiLuc: new Date('2026-09-28T09:00:00.000Z'),
+          tokenThayTheId: 11,
+          hetHanLuc: new Date('2026-10-28T10:00:00.000Z'),
+          taiKhoan: {
+            taiKhoanId: 42,
+            trangThai: 'HOAT_DONG',
+            soDienThoai: '+84901234567',
+            khachHang: { khachHangId: 12, hoTen: 'Nguyễn Văn An' },
+            nhanVien: null,
+            taiKhoanVaiTros: [{ vaiTro: { tenVaiTro: 'KHACH_HANG' } }],
+          },
+        }),
+        updateMany: vi.fn().mockResolvedValue({ count: 2 }),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (cb: (t: typeof tx) => unknown) => cb(tx)),
+    };
+    const sessionInvalidator = {
+      invalidateAccount: vi.fn().mockResolvedValue(undefined),
+      invalidateSession: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const service = new TokenService(
+      jwtService as unknown as JwtService,
+      new ConfigService({
+        JWT_ACCESS_SECRET: 'test-only-jwt-secret-for-vexgo-unit-tests-2026',
+      }),
+      prisma as unknown as PrismaService,
+      sessionInvalidator as any,
+    );
+
+    await expect(service.rotateRefreshToken('reused-token')).rejects.toThrow(
+      UnauthorizedException,
+    );
+    expect(tx.phienDangNhap.updateMany).toHaveBeenCalledWith({
+      where: {
+        taiKhoanId: 42,
+        thuHoiLuc: null,
+      },
+      data: { thuHoiLuc: expect.any(Date) },
+    });
+    expect(sessionInvalidator.invalidateAccount).toHaveBeenCalledWith(
+      42,
+      'SESSION_REVOKED',
+    );
+  });
+
+  it('rejects refresh when employee tenant nhaXe is not HOAT_DONG', async () => {
+    const jwtService = { signAsync: vi.fn() };
+    const tx = {
+      phienDangNhap: {
+        findUnique: vi.fn().mockResolvedValue({
+          phienDangNhapId: 10,
+          taiKhoanId: 55,
+          sessionId: 'sess-55',
+          thuHoiLuc: null,
+          tokenThayTheId: null,
+          hetHanLuc: new Date(Date.now() + 60_000),
+          taiKhoan: {
+            taiKhoanId: 55,
+            trangThai: 'HOAT_DONG',
+            soDienThoai: '+84901234568',
+            khachHang: null,
+            nhanVien: {
+              nhanVienId: 7,
+              hoTen: 'NV Nhà Xe',
+              nhaXeId: 3,
+              nhaXe: { trangThai: 'NGUNG_HOAT_DONG' },
+            },
+            taiKhoanVaiTros: [{ vaiTro: { tenVaiTro: 'NHA_XE_ADMIN' } }],
+          },
+        }),
+      },
+    };
+    const prisma = {
+      $transaction: vi.fn(async (cb: (t: typeof tx) => unknown) => cb(tx)),
+    };
+
+    const service = new TokenService(
+      jwtService as unknown as JwtService,
+      new ConfigService({
+        JWT_ACCESS_SECRET: 'test-only-jwt-secret-for-vexgo-unit-tests-2026',
+      }),
+      prisma as unknown as PrismaService,
+    );
+
+    await expect(service.rotateRefreshToken('valid-token')).rejects.toThrow(
+      ForbiddenException,
+    );
   });
 });

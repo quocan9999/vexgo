@@ -535,4 +535,74 @@ describe('CargoPricingService exclusive lower bracket boundary', () => {
     });
     expect(result.totalFee.toNumber()).toBe(120000);
   });
+
+  it('prices accompanied luggage using NhaXe.cauHinhHanhLy route override rates when configured', async () => {
+    const customConfig = JSON.stringify({
+      default: {
+        packageS: 45000,
+        packageSMaxKg: 5,
+        packageM: 75000,
+        packageMMaxKg: 10,
+        packageL: 110000,
+        packageLMaxKg: 20,
+        packageXL: 165000,
+        packageXLMaxKg: 35,
+        motorcycleWave: 170000,
+        motorcycleScooter: 210000,
+        motorcycleBig: 260000,
+        bicycle: 70000,
+        fragileSurcharge: 25000,
+        valuableSurcharge: 60000,
+      },
+      routes: {
+        7: {
+          inherit: false,
+          packageS: 55000,
+          motorcycleScooter: 240000,
+          fragileSurcharge: 30000,
+        },
+      },
+    });
+    const tx = makeTransaction({
+      busCompany: { nhaXeId: 3, cauHinhHanhLy: customConfig },
+      types: [
+        cargoType,
+        { loaiHangHoaId: 22, tenLoai: 'Xe máy', nhomSucChua: 'XE_MAY', trangThai: 'HOAT_DONG' },
+      ],
+    });
+
+    const result = await new CargoPricingService().calculate(tx, trip, {
+      senderPointId: 11,
+      receiverPointId: 12,
+      bookingLimits: {
+        maxNonVehiclePackageWeightKg: 40,
+        maxNonVehicleDimensionsCm: { length: 150, width: 80, height: 80 },
+      },
+      items: [
+        {
+          name: 'Balo nhỏ',
+          physicalType: 'Vali',
+          loaiHangHoaId: 21,
+          quantity: 2,
+          weight: 4,
+          serviceType: 'FRAGILE',
+        },
+        {
+          name: 'Honda SH',
+          physicalType: 'Xe máy',
+          loaiHangHoaId: 22,
+          quantity: 1,
+          weight: 120,
+        },
+      ],
+    });
+
+    // 2 * 55,000 (route packageS) + 240,000 (route motorcycleScooter) = 350,000
+    expect(result.baseFee.toNumber()).toBe(350000);
+    // 30,000 (route fragileSurcharge)
+    expect(result.serviceFee.toNumber()).toBe(30000);
+    expect(result.totalFee.toNumber()).toBe(380000);
+    expect(result.rates).toEqual([]);
+    expect(tx.bangCuocGuiHang.findMany).not.toHaveBeenCalled();
+  });
 });

@@ -442,5 +442,70 @@ describe('ReviewsService', () => {
         ),
       ).rejects.toThrow(ForbiddenException);
     });
+
+    it('getAdminReviews rejects non-SUPER_ADMIN principal without nhaXeId', async () => {
+      await expect(
+        service.getAdminReviews(
+          { page: 1, pageSize: 10 },
+          { taiKhoanId: 1, roles: ['NHA_XE_ADMIN'], nhaXeId: null } as any,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('getAdminReviews scopes tenant principal to nhaXeId even when busCompanyId is specified', async () => {
+      prisma.phanHoi.count.mockResolvedValue(0);
+      prisma.phanHoi.findMany.mockResolvedValue([]);
+
+      await service.getAdminReviews(
+        { page: 1, pageSize: 10, busCompanyId: 99 },
+        { taiKhoanId: 1, roles: ['NHA_XE_ADMIN'], nhaXeId: 2 } as any,
+      );
+
+      expect(prisma.phanHoi.count).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          chuyenXe: { nhaXeId: 2 },
+        }),
+      });
+    });
+
+    it('updateAdminReviewStatus allows NHA_XE_ADMIN to moderate own company review', async () => {
+      prisma.phanHoi.findUnique.mockResolvedValue({
+        phanHoiId: 1,
+        chuyenXe: { nhaXeId: 2 },
+      });
+      prisma.phanHoi.update.mockResolvedValue({
+        phanHoiId: 1,
+        trangThai: 'DA_AN',
+        updatedAt: new Date(),
+      });
+
+      const result = await service.updateAdminReviewStatus(
+        1,
+        { status: 'DA_AN' },
+        { taiKhoanId: 1, roles: ['NHA_XE_ADMIN'], nhaXeId: 2 } as any,
+      );
+
+      expect(result.data.status).toBe('DA_AN');
+    });
+
+    it('updateAdminReviewStatus allows SUPER_ADMIN to moderate any review', async () => {
+      prisma.phanHoi.findUnique.mockResolvedValue({
+        phanHoiId: 1,
+        chuyenXe: { nhaXeId: 99 },
+      });
+      prisma.phanHoi.update.mockResolvedValue({
+        phanHoiId: 1,
+        trangThai: 'DA_AN',
+        updatedAt: new Date(),
+      });
+
+      const result = await service.updateAdminReviewStatus(
+        1,
+        { status: 'DA_AN' },
+        { taiKhoanId: 1, roles: ['SUPER_ADMIN'], nhaXeId: null } as any,
+      );
+
+      expect(result.data.status).toBe('DA_AN');
+    });
   });
 });

@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   Injectable,
   Optional,
   UnauthorizedException,
@@ -58,14 +59,21 @@ export class TokenService {
     const now = new Date();
     let revokedSessionId: string | null = null;
 
-    const response = await this.prisma.$transaction(async (tx) => {
+    const txResult = await this.prisma.$transaction(async (tx) => {
       const current = await tx.phienDangNhap.findUnique({
         where: { refreshTokenHash },
         include: {
           taiKhoan: {
             include: {
               khachHang: { select: { khachHangId: true, hoTen: true } },
-              nhanVien: { select: { nhanVienId: true, hoTen: true } },
+              nhanVien: {
+                select: {
+                  nhanVienId: true,
+                  hoTen: true,
+                  nhaXeId: true,
+                  nhaXe: { select: { trangThai: true } },
+                },
+              },
               taiKhoanVaiTros: {
                 include: { vaiTro: { select: { tenVaiTro: true } } },
               },
@@ -73,11 +81,34 @@ export class TokenService {
           },
         },
       });
-      if (current) {
-        await assertAccountActive(tx, current.taiKhoan);
+      if (!current) {
+        return { kind: 'invalid' as const };
       }
-      if (!current || current.thuHoiLuc || current.hetHanLuc <= now) {
-        this.throwInvalidRefreshToken();
+
+      if (current.thuHoiLuc !== null || current.tokenThayTheId !== null) {
+        await tx.phienDangNhap.updateMany({
+          where: {
+            taiKhoanId: current.taiKhoanId,
+            thuHoiLuc: null,
+          },
+          data: { thuHoiLuc: now },
+        });
+        return { kind: 'reused' as const, taiKhoanId: current.taiKhoanId };
+      }
+
+      if (current.hetHanLuc <= now) {
+        return { kind: 'invalid' as const };
+      }
+
+      await assertAccountActive(tx, current.taiKhoan);
+      if (
+        current.taiKhoan.nhanVien?.nhaXe &&
+        current.taiKhoan.nhanVien.nhaXe.trangThai !== 'HOAT_DONG'
+      ) {
+        throw new ForbiddenException({
+          error: 'TENANT_INACTIVE',
+          message: 'Nhà xe hiện không hoạt động.',
+        });
       }
 
       const claimed = await tx.phienDangNhap.updateMany({
@@ -88,7 +119,9 @@ export class TokenService {
         },
         data: { thuHoiLuc: now },
       });
-      if (claimed.count !== 1) this.throwInvalidRefreshToken();
+      if (claimed.count !== 1) {
+        return { kind: 'invalid' as const };
+      }
       revokedSessionId = current.sessionId ?? null;
 
       const issued = await this.issueSession(
@@ -99,14 +132,25 @@ export class TokenService {
         where: { phienDangNhapId: current.phienDangNhapId },
         data: { tokenThayTheId: issued.phienDangNhapId },
       });
-      return issued.response;
+      return { kind: 'rotated' as const, response: issued.response };
     });
+
+    if (txResult.kind === 'reused') {
+      await this.sessionInvalidator?.invalidateAccount(
+        txResult.taiKhoanId,
+        'SESSION_REVOKED',
+      );
+      this.throwInvalidRefreshToken();
+    }
+    if (txResult.kind === 'invalid') {
+      this.throwInvalidRefreshToken();
+    }
 
     if (revokedSessionId) {
       await this.sessionInvalidator?.invalidateSession(revokedSessionId, 'SESSION_REVOKED');
     }
 
-    return response;
+    return txResult.response;
   }
 
   async revokeRefreshToken(refreshToken: string): Promise<void> {

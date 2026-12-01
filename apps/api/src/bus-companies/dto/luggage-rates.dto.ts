@@ -5,9 +5,13 @@ import {
   IsObject,
   IsOptional,
   Min,
+  Validate,
   ValidateNested,
+  ValidatorConstraint,
+  type ValidatorConstraintInterface,
+  validateSync,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { plainToInstance, Transform, Type } from 'class-transformer';
 
 export const DEFAULT_LUGGAGE_RATES = {
   packageS: 50_000,
@@ -207,6 +211,42 @@ export class RouteLuggageRateOverrideDto {
   valuableSurcharge?: number;
 }
 
+@ValidatorConstraint({ name: 'isRouteLuggageRateRecord', async: false })
+class IsRouteLuggageRateRecordConstraint
+  implements ValidatorConstraintInterface
+{
+  validate(value: unknown): boolean {
+    if (value === undefined) return true;
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      return false;
+    }
+
+    for (const entry of Object.values(value)) {
+      if (
+        typeof entry !== 'object' ||
+        entry === null ||
+        Array.isArray(entry)
+      ) {
+        return false;
+      }
+      const dto = plainToInstance(RouteLuggageRateOverrideDto, entry);
+      const errors = validateSync(dto, {
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      });
+      if (errors.length > 0) {
+        return false;
+      }
+    }
+
+    return true;
+  }
+
+  defaultMessage(): string {
+    return 'Cấu hình bảng giá hành lý theo tuyến không hợp lệ.';
+  }
+}
+
 export class UpdateLuggageRatesDto {
   @IsDefined()
   @IsObject()
@@ -216,5 +256,19 @@ export class UpdateLuggageRatesDto {
 
   @IsOptional()
   @IsObject()
+  @Transform(({ value }) => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+      return value;
+    }
+    const transformed: Record<string, RouteLuggageRateOverrideDto> = {};
+    for (const [key, entry] of Object.entries(value)) {
+      transformed[key] =
+        typeof entry === 'object' && entry !== null && !Array.isArray(entry)
+          ? plainToInstance(RouteLuggageRateOverrideDto, entry)
+          : (entry as RouteLuggageRateOverrideDto);
+    }
+    return transformed;
+  })
+  @Validate(IsRouteLuggageRateRecordConstraint)
   routes?: Record<string, RouteLuggageRateOverrideDto>;
 }

@@ -8,8 +8,10 @@ import {
   Param,
   ParseIntPipe,
   Post,
+  Query,
   Req,
   Res,
+  UnauthorizedException,
 } from '@nestjs/common';
 import type { RawBodyRequest } from '@nestjs/common';
 import {
@@ -70,12 +72,13 @@ export class PaymentsController {
     );
   }
 
+  @Public()
   @Get(':paymentId/status')
   @ApiBearerAuth('JWT-auth')
   @ApiOperation({
     summary: 'Tra cứu trạng thái thanh toán',
     description:
-      'Kiểm tra tình trạng thanh toán hiện tại của giao dịch (CHO_THANH_TOAN, THANH_CONG, THAT_BAI, HOAN_TIEN).',
+      'Kiểm tra tình trạng thanh toán hiện tại của giao dịch (CHO_THANH_TOAN, THANH_CONG, THAT_BAI, HOAN_TIEN). Hỗ trợ tra cứu khách vãng lai bằng orderCode + phoneNumber.',
   })
   @ApiParam({
     name: 'paymentId',
@@ -93,10 +96,21 @@ export class PaymentsController {
     type: ApiErrorResponseDto,
   })
   async getPaymentStatus(
-    @CurrentPrincipal() principal: AuthPrincipal,
+    @CurrentPrincipal() principal: AuthPrincipal | undefined,
     @Param('paymentId', ParseIntPipe) paymentId: number,
+    @Query('orderCode') orderCode?: string,
+    @Query('phoneNumber') phoneNumber?: string,
   ) {
-    return this.paymentsService.getPaymentStatus(paymentId, principal);
+    if (!principal && (!orderCode?.trim() || !phoneNumber?.trim())) {
+      throw new UnauthorizedException({
+        error: 'UNAUTHORIZED',
+        message: 'Vui lòng đăng nhập hoặc cung cấp orderCode và phoneNumber.',
+      });
+    }
+    return this.paymentsService.getPaymentStatus(paymentId, principal, {
+      orderCode,
+      phoneNumber,
+    });
   }
 
   @Get(':paymentId')
