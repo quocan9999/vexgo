@@ -32,6 +32,16 @@ async function getTripSeats(tripId: number): Promise<ApiTripSeat[]> {
   return body.data;
 }
 
+function parsePositiveIntParam(
+  value: string | string[] | undefined,
+): number | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
+}
+
 export default async function TripDetailPage({
   params,
   searchParams,
@@ -103,6 +113,9 @@ export default async function TripDetailPage({
     );
   }
 
+  const initialPickupStationId = parsePositiveIntParam(sp?.fromStationId);
+  const initialDropoffStationId = parsePositiveIntParam(sp?.toStationId);
+
   const outboundPost = mapTripToBookingPost(outboundTrip);
   return (
     <div className="space-y-6">
@@ -116,9 +129,19 @@ export default async function TripDetailPage({
           returnDate={typeof sp?.returnDate === 'string' ? sp.returnDate : ''}
           outboundApiTrip={outboundTrip}
           returnApiTrip={inboundTrip}
+          initialOutboundPickupStationId={initialPickupStationId}
+          initialOutboundDropoffStationId={initialDropoffStationId}
+          initialReturnPickupStationId={initialDropoffStationId}
+          initialReturnDropoffStationId={initialPickupStationId}
         />
       ) : (
-        <OneWayBooking post={outboundPost} tripSeats={outboundSeats} apiTrip={outboundTrip} />
+        <OneWayBooking
+          post={outboundPost}
+          tripSeats={outboundSeats}
+          apiTrip={outboundTrip}
+          initialPickupStationId={initialPickupStationId}
+          initialDropoffStationId={initialDropoffStationId}
+        />
       )}
 
       <div className="max-w-[1160px] mx-auto px-4 sm:px-6 lg:px-8 pb-12">

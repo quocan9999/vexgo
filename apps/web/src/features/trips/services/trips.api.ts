@@ -14,6 +14,7 @@ export type ApiTripStopPoint = {
   phuPhi?: number;
   phutCoMatTruoc?: number;
   diemDonTraChuyenXeId?: number;
+  stationId?: number;
   benTrungChuyen?: {
     id: number;
     name: string;

@@ -1810,7 +1810,7 @@ function PaymentContent() {
                 type="button"
                 onClick={() => setShowTripDetailModal(false)}
                 className="p-1 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
-                aria-label={t('tripDetails')}
+                aria-label={locale === 'en' ? 'Close trip details' : 'Đóng chi tiết chuyến đi'}
               >
                 <X className="w-5 h-5" />
               </button>
