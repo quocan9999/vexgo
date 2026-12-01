@@ -103,9 +103,11 @@ export function SelectFilter({
         {label}
       </label>
       <Select
-        onValueChange={(next) =>
-          onChange(next === allValue ? '' : String(next ?? ''))
-        }
+        onValueChange={(next) => {
+          const normalized = next === allValue ? '' : String(next ?? '');
+          if (normalized === value) return;
+          onChange(normalized);
+        }}
         value={value || allValue}
       >
         <SelectTrigger

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { getCustomers } from '../services/customer-service';
 import type {
   CustomerAccountStatus,
@@ -18,9 +19,13 @@ export function useCustomers() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const { searchInput, search, setSearchInput, resetSearch } =
+    useDebouncedSearch(() => {
+      setLoading(true);
+      setError(null);
+      setPage(1);
+    });
   const [sortBy, setSortBy] = useState<CustomerSortKey>('customerCode');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const [accountStatus, setAccountStatus] = useState<
@@ -36,17 +41,6 @@ export function useCustomers() {
     accountStatus,
   ]);
   const customerPage = result?.key === requestKey ? result.page : null;
-
-  useEffect(() => {
-    const timer = window.setTimeout(
-      () => {
-        setSearch(searchInput.trim());
-        setPage(1);
-      },
-      searchInput.trim() ? 300 : 0,
-    );
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -115,10 +109,16 @@ export function useCustomers() {
   }
 
   function resetFilters() {
-    setLoading(true);
+    const hasFetchDepChange =
+      page !== 1 ||
+      search !== '' ||
+      accountStatus !== '' ||
+      sortBy !== 'customerCode' ||
+      sortDirection !== 'asc';
     setError(null);
-    setSearchInput('');
-    setSearch('');
+    resetSearch();
+    if (!hasFetchDepChange) return;
+    setLoading(true);
     setAccountStatus('');
     setSortBy('customerCode');
     setSortDirection('asc');
@@ -139,22 +139,22 @@ export function useCustomers() {
     error,
     searchInput,
     setSearchInput: (value: string) => {
-      setSearchInput(value);
-      setLoading(value.trim() !== search);
       setError(null);
+      setSearchInput(value);
     },
     page,
     setPage: (value: number) => {
-      if (value === page) return;
+      if (!Number.isSafeInteger(value) || value < 1 || value === page) return;
       setLoading(true);
       setError(null);
       setPage(value);
     },
     accountStatus,
-    setAccountStatus: (status: CustomerAccountStatus | '') => {
+    setAccountStatus: (nextStatus: CustomerAccountStatus | '') => {
+      if (nextStatus === accountStatus && page === 1) return;
       setLoading(true);
       setError(null);
-      setAccountStatus(status);
+      setAccountStatus(nextStatus);
       setPage(1);
     },
     sortBy,

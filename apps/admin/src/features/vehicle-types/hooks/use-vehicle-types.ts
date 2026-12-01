@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { getVehicleTypes } from '../services/vehicle-type-service';
 import type {
   PaginatedVehicleTypes,
@@ -24,23 +25,15 @@ export function useVehicleTypes() {
     useState<PaginatedVehicleTypes | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const { searchInput, search, setSearchInput } = useDebouncedSearch(() => {
+    setLoading(true);
+    setError(null);
+    setPage(1);
+  });
   const [sortBy, setSortBy] = useState<VehicleTypeSortKey>('name');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
   const [refreshCount, setRefreshCount] = useState(0);
-
-  useEffect(() => {
-    const timer = window.setTimeout(
-      () => {
-        setSearch(searchInput.trim());
-        setPage(1);
-      },
-      searchInput.trim() ? 300 : 0,
-    );
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -75,17 +68,14 @@ export function useVehicleTypes() {
   }, [page, refreshCount, search, sortBy, sortDirection]);
 
   function updateSearch(value: string) {
-    const nextSearch = value.trim();
-    setSearchInput(value);
-    if (nextSearch === search && page === 1) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
     setError(null);
+    setSearchInput(value);
   }
 
   function changePage(nextPage: number) {
+    if (!Number.isSafeInteger(nextPage) || nextPage < 1 || nextPage === page) {
+      return;
+    }
     setLoading(true);
     setError(null);
     setPage(nextPage);

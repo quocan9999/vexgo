@@ -1,7 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import type { DateRangeValue } from '@/components/data-filters/data-filters';
+import {
+  isSameDateRange,
+  type DateRangeValue,
+} from '@/components/data-filters/data-filters';
+import { useDebouncedSearch } from '@/hooks/use-debounced-search';
 import { getBusCompanies } from '../services/bus-company-service';
 import type {
   BusCompanySortKey,
@@ -18,26 +22,18 @@ export function useBusCompanies() {
   );
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const { searchInput, search, setSearchInput } = useDebouncedSearch(() => {
+    setLoading(true);
+    setError(null);
+    setPage(1);
+  });
   const [sortBy, setSortBy] = useState<BusCompanySortKey>('name');
   const [sortDirection, setSortDirection] = useState<SortDirection>('asc');
   const [status, setStatus] = useState<BusCompanyStatus | ''>('');
   const [createdDateRange, setCreatedDateRange] =
     useState<DateRangeValue | null>(null);
   const [refreshCount, setRefreshCount] = useState(0);
-
-  useEffect(() => {
-    const timer = window.setTimeout(
-      () => {
-        setSearch(searchInput.trim());
-        setPage(1);
-      },
-      searchInput.trim() ? 300 : 0,
-    );
-    return () => window.clearTimeout(timer);
-  }, [searchInput]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -90,29 +86,33 @@ export function useBusCompanies() {
   ]);
 
   function updateSearch(value: string) {
-    setLoading(true);
     setError(null);
     setSearchInput(value);
   }
 
   function changePage(nextPage: number) {
+    if (!Number.isSafeInteger(nextPage) || nextPage < 1 || nextPage === page) {
+      return;
+    }
     setLoading(true);
     setError(null);
     setPage(nextPage);
   }
 
   function updateFilters(nextStatus: string) {
+    const normalizedStatus: BusCompanyStatus | '' =
+      nextStatus === 'HOAT_DONG' || nextStatus === 'TAM_NGUNG'
+        ? nextStatus
+        : '';
+    if (normalizedStatus === status && page === 1) return;
     setLoading(true);
     setError(null);
     setPage(1);
-    setStatus(
-      nextStatus === 'HOAT_DONG' || nextStatus === 'TAM_NGUNG'
-        ? nextStatus
-        : '',
-    );
+    setStatus(normalizedStatus);
   }
 
   function updateCreatedDateRange(value: DateRangeValue | null) {
+    if (isSameDateRange(value, createdDateRange) && page === 1) return;
     setLoading(true);
     setError(null);
     setPage(1);
