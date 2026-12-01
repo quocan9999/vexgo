@@ -66,6 +66,7 @@ export function TripSearchBanner() {
 
   return (
     <HeroSection
+      headingAs="h2"
       activeSearchTab={activeSearchTab}
       setActiveSearchTab={setActiveSearchTab}
       selectedProvince={selectedProvince}
@@ -80,13 +81,26 @@ export function TripSearchBanner() {
       setTripType={setTripType}
       returnDate={returnDate}
       setReturnDate={setReturnDate}
-      onSearch={({ tripType, departureDate, returnDate }) => {
+      onSearch={({
+        tripType,
+        departureDate,
+        returnDate,
+        fromLocationId,
+        toLocationId,
+        fromStationId,
+        toStationId,
+      }) => {
         const query = new URLSearchParams({
           from: selectedProvince,
           to: selectedDistrict,
           departureDate: departureDate || '',
           tripType,
         });
+        if (fromStationId) query.set('fromStationId', String(fromStationId));
+        else if (fromLocationId)
+          query.set('fromLocationId', String(fromLocationId));
+        if (toStationId) query.set('toStationId', String(toStationId));
+        else if (toLocationId) query.set('toLocationId', String(toLocationId));
         if (returnDate) query.set('returnDate', returnDate);
         router.push(`/trips?${query.toString()}`);
       }}

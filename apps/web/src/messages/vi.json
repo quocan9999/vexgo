@@ -159,7 +159,45 @@
       "step4Sub": "Xuất trình vé điện tử"
     },
     "returnDatePastError": "Ngày về không được nhỏ hơn ngày hiện tại",
-    "swapRoutes": "Đổi chiều điểm đi và điểm đến"
+    "swapRoutes": "Đổi chiều điểm đi và điểm đến",
+    "swapRouteTitle": "Đổi chiều tuyến",
+    "promotionsSection": {
+      "title": "Khuyến mãi nổi bật",
+      "subtitle": "Các chương trình ưu đãi giảm giá vé xe khách hấp dẫn dành riêng cho bạn",
+      "viewAll": "Xem tất cả ưu đãi",
+      "copyTitle": "Bấm để sao chép mã",
+      "copied": "ĐÃ CHÉP",
+      "codeLabel": "MÃ: {code}",
+      "promo1Title": "Ưu đãi vé xe mới - Giảm 10%",
+      "promo1Desc": "Giảm tối đa 50.000đ cho chuyến đi liên tỉnh đầu tiên",
+      "promo1Tag": "GIẢM 10%",
+      "promo1Alt": "Khuyến mãi vé xe khách giảm 10%",
+      "promo2Title": "Giảm 30K vé Limousine & khứ hồi",
+      "promo2Desc": "Tiết kiệm trực tiếp khi đặt vé phòng nằm VIP 2 chiều",
+      "promo2Tag": "GIẢM 30K",
+      "promo2Alt": "Ưu đãi xe Limousine và vé khứ hồi",
+      "promo3Title": "Đồng hành mùa du lịch - Vé từ 180K",
+      "promo3Desc": "Khám phá TP.HCM - Đà Lạt - Nha Trang giá tốt nhất",
+      "promo3Tag": "HOT DEAL",
+      "promo3Alt": "Khuyến mãi tuyến đường du lịch hot"
+    },
+    "popularRoutesSection": {
+      "title": "Tuyến phổ biến",
+      "subtitle": "Được khách hàng quan tâm",
+      "routesFrom": "Tuyến xe từ",
+      "viewAllFrom": "Xem tất cả chuyến từ {city}",
+      "fromPrice": "từ {price}",
+      "durationHours": "{hours} giờ",
+      "cities": {
+        "hcm": "TP Hồ Chí Minh",
+        "hcmShort": "TP.HCM",
+        "hcmFull": "TP. Hồ Chí Minh",
+        "dalat": "Đà Lạt",
+        "vungtau": "Vũng Tàu",
+        "nhatrang": "Nha Trang",
+        "danang": "Đà Nẵng"
+      }
+    }
   },
   "search": {
     "tripList": "Danh sách chuyến xe",
@@ -1243,7 +1281,9 @@
       "phoneInvalid": "Số điện thoại không hợp lệ",
       "passwordRequired": "Vui lòng nhập mật khẩu",
       "connectionError": "Không thể kết nối đến máy chủ. Vui lòng thử lại sau.",
-      "loading": "Đang tải..."
+      "loading": "Đang tải...",
+      "showPassword": "Hiện mật khẩu",
+      "hidePassword": "Ẩn mật khẩu"
     },
     "register": {
       "title": "Đăng ký tài khoản",

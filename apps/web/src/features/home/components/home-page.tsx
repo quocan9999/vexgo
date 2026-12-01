@@ -96,13 +96,25 @@ export function HomePage({
         setTripType={setTripType}
         returnDate={returnDate}
         setReturnDate={setReturnDate}
-        onSearch={({ tripType, departureDate, returnDate }) => {
+        onSearch={({
+          tripType,
+          departureDate,
+          returnDate,
+          fromLocationId,
+          toLocationId,
+          fromStationId,
+          toStationId,
+        }) => {
           const query = buildHomeSearchQuery({
             tripType,
             origin: selectedProvince,
             destination: selectedDistrict,
             departureDate,
             returnDate,
+            fromLocationId,
+            toLocationId,
+            fromStationId,
+            toStationId,
           });
           router.push(`/?${query}`, { scroll: false });
 

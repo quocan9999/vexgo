@@ -1843,4 +1843,124 @@ describe('TripsService.getSeats', () => {
     expect(fromTerms2).toContain('Bà Rịa - Vũng Tàu');
     expect(fromTerms2).toContain('Bình Dương');
   });
+
+  it('computes durationMinutes from adjusted stopPoints firstPickupTimeIso and lastDropoffTimeIso', async () => {
+    freezeClockBeforeFixtureDeparture();
+    const { prisma, service } = createService();
+    const tripWithStops = {
+      ...firstTrip,
+      ngayKhoiHanh: new Date('2026-10-15T00:00:00.000Z'),
+      gioKhoiHanh: new Date('1970-01-01T00:55:00.000Z'), // 07:55 VN
+      tuyenXe: {
+        ...firstTrip.tuyenXe,
+        thoiGianChayPhut: 420, // hardcoded 7h route duration
+      },
+      diemDonTraChuyenXes: [
+        {
+          diemDonTraChuyenXeId: 1,
+          diemDonTraId: 10,
+          loaiDiem: 'DON',
+          thuTu: 1,
+          phutLech: 0,
+          thoiGianDuKien: new Date('1970-01-01T00:55:00.000Z'), // 07:55 VN
+          diemDonTra: {
+            diemDonTraId: 10,
+            tenDiem: 'Bến xe Miền Đông Mới',
+            diaChi: 'TP.HCM',
+            loaiDiem: 'BEN_XE',
+            trangThai: 'HOAT_DONG',
+          },
+        },
+        {
+          diemDonTraChuyenXeId: 2,
+          diemDonTraId: 20,
+          loaiDiem: 'TRA',
+          thuTu: 2,
+          phutLech: 525,
+          thoiGianDuKien: new Date('1970-01-01T09:40:00.000Z'), // 16:40 VN
+          diemDonTra: {
+            diemDonTraId: 20,
+            tenDiem: 'Bến xe Liên tỉnh Đà Lạt',
+            diaChi: 'Đà Lạt',
+            loaiDiem: 'BEN_XE',
+            trangThai: 'HOAT_DONG',
+          },
+        },
+      ],
+    };
+    prisma.chuyenXe.findUnique.mockResolvedValue(tripWithStops);
+    prisma.bangGia.findFirst.mockResolvedValue(null);
+
+    const details = await service.getDetails(21);
+    expect(details.route.durationMinutes).toBe(525);
+  });
+
+  it('matches trips by DiemDonTra.tenDiem when searching by station name without station IDs', async () => {
+    const { prisma, service } = createService();
+    (prisma as any).diemDonTra = {
+      findMany: vi
+        .fn()
+        .mockResolvedValueOnce([{ diemDonTraId: 10 }])
+        .mockResolvedValueOnce([{ diemDonTraId: 20 }]),
+    };
+    prisma.chuyenXe.findMany.mockResolvedValue([]);
+
+    await service.search({
+      from: 'Bến xe Miền Đông Mới',
+      to: 'Bến xe Liên tỉnh Đà Lạt',
+      page: 1,
+      pageSize: 10,
+      sortBy: 'departureTime',
+      sortDirection: 'asc',
+    });
+
+    expect((prisma as any).diemDonTra.findMany).toHaveBeenNthCalledWith(1, {
+      where: {
+        trangThai: 'HOAT_DONG',
+        tenDiem: { contains: 'Bến xe Miền Đông Mới' },
+      },
+      select: { diemDonTraId: true, tenDiem: true },
+    });
+    expect((prisma as any).diemDonTra.findMany).toHaveBeenNthCalledWith(2, {
+      where: {
+        trangThai: 'HOAT_DONG',
+        tenDiem: { contains: 'Bến xe Liên tỉnh Đà Lạt' },
+      },
+      select: { diemDonTraId: true, tenDiem: true },
+    });
+    expect(prisma.chuyenXe.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          AND: expect.arrayContaining([
+            expect.objectContaining({
+              OR: expect.arrayContaining([
+                {
+                  diemDonTraChuyenXes: {
+                    some: {
+                      loaiDiem: 'DON',
+                      diemDonTraId: { in: [10] },
+                      diemDonTra: { trangThai: 'HOAT_DONG' },
+                    },
+                  },
+                },
+              ]),
+            }),
+            expect.objectContaining({
+              OR: expect.arrayContaining([
+                {
+                  diemDonTraChuyenXes: {
+                    some: {
+                      loaiDiem: 'TRA',
+                      diemDonTraId: { in: [20] },
+                      diemDonTra: { trangThai: 'HOAT_DONG' },
+                    },
+                  },
+                },
+              ]),
+            }),
+          ]),
+        }),
+      }),
+    );
+  });
 });

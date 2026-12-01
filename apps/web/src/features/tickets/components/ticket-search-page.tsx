@@ -327,7 +327,10 @@ function TicketSearchForm() {
         </div>
         <form onSubmit={handleSubmit} className="space-y-5">
           <div>
-            <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+            <label
+              htmlFor="lookup-ticket-code"
+              className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2"
+            >
               {tLookup('ticketCode')} <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
@@ -337,6 +340,7 @@ function TicketSearchForm() {
                 }`}
               />
               <input
+                id="lookup-ticket-code"
                 type="text"
                 value={ticketCode}
                 onChange={(e) => {
@@ -362,7 +366,10 @@ function TicketSearchForm() {
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+            <label
+              htmlFor="lookup-phone"
+              className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2"
+            >
               {tLookup('phone')} <span className="text-rose-500">*</span>
             </label>
             <div className="relative">
@@ -372,7 +379,9 @@ function TicketSearchForm() {
                 }`}
               />
               <input
-                type="text"
+                id="lookup-phone"
+                type="tel"
+                autoComplete="tel"
                 value={phone}
                 onChange={(e) => {
                   setPhone(e.target.value);
@@ -1214,7 +1223,7 @@ export const TicketSearchPage: React.FC = () => {
         <div className="max-w-6xl mx-auto flex flex-col md:flex-row md:items-center justify-between gap-6 relative z-10">
           <div>
             <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight text-white mb-2">
-              {tLookup('lookupHeroTitle')}, <br className="hidden sm:inline" />
+              {tLookup('lookupHeroTitle')} <br className="hidden sm:inline" />
               <span className="text-[#FF7D42]">{tLookup('lookupHeroSubtitle')}</span>
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 max-w-xl leading-relaxed">

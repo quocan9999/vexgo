@@ -164,14 +164,14 @@ function formatDateLabel(dateStr: string): string {
   if (!dateStr) return '';
   if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
     const [year, month, day] = dateStr.split('-');
-    return `${day}/${month}/${year}`;
+    return `${day}-${month}-${year}`;
   }
   const d = new Date(dateStr);
   if (!isNaN(d.getTime())) {
     const day = String(d.getDate()).padStart(2, '0');
     const month = String(d.getMonth() + 1).padStart(2, '0');
     const year = d.getFullYear();
-    return `${day}/${month}/${year}`;
+    return `${day}-${month}-${year}`;
   }
   return dateStr;
 }
@@ -594,7 +594,11 @@ export function TripList() {
     return true;
   });
 
-  const totalResults = activeMeta.totalItems;
+  const isClientPointFiltered =
+    pickupPointFilter !== 'all' || dropoffPointFilter !== 'all';
+  const totalResults = isClientPointFiltered
+    ? filteredTrips.length
+    : activeMeta.totalItems;
   const summaryCardStates = getTripSummaryCardStates(effectiveActiveTab);
 
   function handleSelectOutbound(trip: Trip) {
@@ -634,7 +638,13 @@ export function TripList() {
     if (effectiveActiveTab === 'outbound') setSelectedOutbound(trip);
     else setSelectedReturn(trip);
 
-    if (bookingHref) router.push(bookingHref);
+    if (bookingHref) {
+      router.push(bookingHref);
+    } else if (effectiveActiveTab === 'outbound') {
+      setActiveTab('return');
+    } else {
+      setActiveTab('outbound');
+    }
   }
 
   const loadingMore =
@@ -816,11 +826,15 @@ export function TripList() {
 
               <div className="space-y-4">
                 <div>
-                  <label className="text-[11px] font-bold text-slate-600 block mb-2">
+                  <label
+                    htmlFor="trip-filter-vehicle-type"
+                    className="text-[11px] font-bold text-slate-600 block mb-2"
+                  >
                     {t('vehicleType')}
                   </label>
                   <div className="relative">
                     <select
+                      id="trip-filter-vehicle-type"
                       value={vehicleType}
                       onChange={(e) => setVehicleType(e.target.value)}
                       className="w-full text-sm border border-slate-200 rounded-lg px-3 py-2.5 outline-none focus:border-[#f05123] appearance-none bg-white"
@@ -838,11 +852,15 @@ export function TripList() {
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-bold text-slate-600 block mb-2">
+                  <label
+                    htmlFor="trip-filter-time-range"
+                    className="text-[11px] font-bold text-slate-600 block mb-2"
+                  >
                     {t('departureTime')}
                   </label>
                   <div className="relative">
                     <select
+                      id="trip-filter-time-range"
                       value={timeRange}
                       onChange={(e) => setTimeRange(e.target.value)}
                       className="w-full text-sm border border-slate-200 rounded-lg px-3 py-2.5 outline-none focus:border-[#f05123] appearance-none bg-white"
@@ -865,11 +883,15 @@ export function TripList() {
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-bold text-slate-600 block mb-2">
+                  <label
+                    htmlFor="trip-filter-operator"
+                    className="text-[11px] font-bold text-slate-600 block mb-2"
+                  >
                     {t('operator')}
                   </label>
                   <div className="relative">
                     <select
+                      id="trip-filter-operator"
                       value={operator}
                       onChange={(e) => setOperator(e.target.value)}
                       className="w-full text-sm border border-slate-200 rounded-lg px-3 py-2.5 outline-none focus:border-[#f05123] appearance-none bg-white"
@@ -890,11 +912,15 @@ export function TripList() {
 
                 {allPickupPoints.length > 0 && (
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-2">
+                    <label
+                      htmlFor="trip-filter-pickup-point"
+                      className="text-[11px] font-bold text-slate-600 block mb-2"
+                    >
                       {t('pickupPoint')} ({allPickupPoints.length})
                     </label>
                     <div className="relative">
                       <select
+                        id="trip-filter-pickup-point"
                         value={pickupPointFilter}
                         onChange={(e) => setPickupPointFilter(e.target.value)}
                         className="w-full text-sm border border-slate-200 rounded-lg px-3 py-2.5 outline-none focus:border-[#f05123] appearance-none bg-white"
@@ -916,11 +942,15 @@ export function TripList() {
 
                 {allDropoffPoints.length > 0 && (
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-2">
+                    <label
+                      htmlFor="trip-filter-dropoff-point"
+                      className="text-[11px] font-bold text-slate-600 block mb-2"
+                    >
                       {t('dropoffPoint')} ({allDropoffPoints.length})
                     </label>
                     <div className="relative">
                       <select
+                        id="trip-filter-dropoff-point"
                         value={dropoffPointFilter}
                         onChange={(e) => setDropoffPointFilter(e.target.value)}
                         className="w-full text-sm border border-slate-200 rounded-lg px-3 py-2.5 outline-none focus:border-[#f05123] appearance-none bg-white"
@@ -1070,8 +1100,14 @@ export function TripList() {
                 {t('resultsBadge').toLowerCase()}
               </p>
               <div className="flex items-center gap-2">
-                <span className="text-[13px] text-slate-500">⇅ {t('sortBy')}:</span>
+                <label
+                  htmlFor="trip-sort-select"
+                  className="text-[13px] text-slate-500"
+                >
+                  ⇅ {t('sortBy')}:
+                </label>
                 <select
+                  id="trip-sort-select"
                   value={sort}
                   onChange={(e) => {
                     setSort(e.target.value);

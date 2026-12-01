@@ -20,6 +20,10 @@ interface HomeSearchQueryInput {
   destination: string;
   departureDate: string;
   returnDate: string;
+  fromLocationId?: number;
+  toLocationId?: number;
+  fromStationId?: number;
+  toStationId?: number;
 }
 
 export function buildHomeSearchQuery(input: HomeSearchQueryInput): string {
@@ -29,6 +33,18 @@ export function buildHomeSearchQuery(input: HomeSearchQueryInput): string {
     destination: input.destination,
     date: input.departureDate,
   });
+
+  if (input.fromStationId) {
+    query.set('fromStationId', String(input.fromStationId));
+  } else if (input.fromLocationId) {
+    query.set('fromLocationId', String(input.fromLocationId));
+  }
+
+  if (input.toStationId) {
+    query.set('toStationId', String(input.toStationId));
+  } else if (input.toLocationId) {
+    query.set('toLocationId', String(input.toLocationId));
+  }
 
   if (input.tripType === 'round-trip' && input.returnDate) {
     query.set('returnDate', input.returnDate);
