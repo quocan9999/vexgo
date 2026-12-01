@@ -166,14 +166,14 @@ function formatDateLabel(dateStr: string): string {
   if (!dateStr) return '';
   if (/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
     const [year, month, day] = dateStr.split('-');
-    return `${day}/${month}/${year}`;
+    return `${day}-${month}-${year}`;
   }
   const d = new Date(dateStr);
   if (!isNaN(d.getTime())) {
     const day = String(d.getDate()).padStart(2, '0');
     const month = String(d.getMonth() + 1).padStart(2, '0');
     const year = d.getFullYear();
-    return `${day}/${month}/${year}`;
+    return `${day}-${month}-${year}`;
   }
   return dateStr;
 }
@@ -560,7 +560,8 @@ export function TripList() {
     : 'Ngày về';
 
   // Route key: changes when from/to/date change → used to auto-reset selections
-  const routeKey = `${origin}|${destination}|${date}|${returnDate || ''}|${tripType || 'one-way'}|${fromAreaId || ''}|${toAreaId || ''}`;
+  const routeKey = JSON.stringify([origin, destination, date, returnDate, tripType || 'one-way', fromAreaId, toAreaId,
+    fromLocationId, toLocationId, fromStationId, toStationId]);
 
   // Selected trips keyed by routeKey (auto-resets when search criteria change)
   const [selectedOutboundKeyed, setSelectedOutboundKeyed] = useState<{
@@ -801,7 +802,11 @@ export function TripList() {
     return true;
   });
 
-  const totalResults = activeMeta.totalItems;
+  const isClientPointFiltered =
+    pickupPointFilter !== 'all' || dropoffPointFilter !== 'all';
+  const totalResults = isClientPointFiltered
+    ? filteredTrips.length
+    : activeMeta.totalItems;
   const summaryCardStates = getTripSummaryCardStates(effectiveActiveTab);
 
   function handleSelectOutbound(trip: Trip) {
@@ -841,7 +846,13 @@ export function TripList() {
     if (effectiveActiveTab === 'outbound') setSelectedOutbound(trip);
     else setSelectedReturn(trip);
 
-    if (bookingHref) router.push(bookingHref);
+    if (bookingHref) {
+      router.push(bookingHref);
+    } else if (effectiveActiveTab === 'outbound') {
+      setActiveTab('return');
+    } else {
+      setActiveTab('outbound');
+    }
   }
 
   const loadingMore =
@@ -1037,7 +1048,10 @@ export function TripList() {
 
               <div className="space-y-4">
                 <div>
-                  <label className="text-[11px] font-bold text-slate-600 block mb-2">
+                  <label
+                    htmlFor="trip-filter-vehicle-type"
+                    className="text-[11px] font-bold text-slate-600 block mb-2"
+                  >
                     {t('vehicleType')}
                   </label>
                   <DropdownSelect
@@ -1054,7 +1068,10 @@ export function TripList() {
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-bold text-slate-600 block mb-2">
+                  <label
+                    htmlFor="trip-filter-time-range"
+                    className="text-[11px] font-bold text-slate-600 block mb-2"
+                  >
                     {t('departureTime')}
                   </label>
                   <DropdownSelect
@@ -1075,7 +1092,10 @@ export function TripList() {
                 </div>
 
                 <div>
-                  <label className="text-[11px] font-bold text-slate-600 block mb-2">
+                  <label
+                    htmlFor="trip-filter-operator"
+                    className="text-[11px] font-bold text-slate-600 block mb-2"
+                  >
                     {t('operator')}
                   </label>
                   <DropdownSelect
@@ -1094,7 +1114,10 @@ export function TripList() {
 
                 {(allPickupPoints.length > 0 || pickupPointFilter !== 'all') && (
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-2">
+                    <label
+                      htmlFor="trip-filter-pickup-point"
+                      className="text-[11px] font-bold text-slate-600 block mb-2"
+                    >
                       {t('pickupPoint')} ({allPickupPoints.length})
                     </label>
                     <DropdownSelect
@@ -1114,7 +1137,10 @@ export function TripList() {
 
                 {(allDropoffPoints.length > 0 || dropoffPointFilter !== 'all') && (
                   <div>
-                    <label className="text-[11px] font-bold text-slate-600 block mb-2">
+                    <label
+                      htmlFor="trip-filter-dropoff-point"
+                      className="text-[11px] font-bold text-slate-600 block mb-2"
+                    >
                       {t('dropoffPoint')} ({allDropoffPoints.length})
                     </label>
                     <DropdownSelect

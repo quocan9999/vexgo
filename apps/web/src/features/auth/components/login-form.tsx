@@ -90,7 +90,7 @@ export function LoginForm() {
   return (
     <form className="space-y-5" onSubmit={handleSubmit}>
       {errorMsg && (
-        <div className="p-3 text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg">
+        <div role="alert" className="p-3 text-sm text-red-600 bg-red-50 border border-red-200 rounded-lg">
           {errorMsg}
         </div>
       )}
@@ -98,6 +98,7 @@ export function LoginForm() {
       <Input
         label={t('phoneLabel')}
         type="tel"
+        autoComplete="tel"
         placeholder={t('phonePlaceholder')}
         value={phone}
         error={phoneError}
@@ -113,6 +114,7 @@ export function LoginForm() {
         <Input
           label={t('passwordLabel')}
           type={showPassword ? 'text' : 'password'}
+          autoComplete="current-password"
           placeholder={t('passwordPlaceholder')}
           value={password}
           error={passwordError}
@@ -125,6 +127,7 @@ export function LoginForm() {
           rightIcon={
             <button
               type="button"
+              aria-label={showPassword ? t('hidePassword') : t('showPassword')}
               className="p-1.5 text-slate-400 hover:text-slate-600 focus:outline-none rounded-md transition-colors"
               onClick={() => setShowPassword(!showPassword)}
             >

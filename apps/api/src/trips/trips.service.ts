@@ -477,6 +477,20 @@ function mapTrip(
     arrivalTime = stopPoints.lastDropoffTimeIso;
   }
 
+  let durationMinutes: number | null = trip.tuyenXe.thoiGianChayPhut ?? null;
+  if (
+    (stopPoints.firstPickupTimeIso || stopPoints.lastDropoffTimeIso) &&
+    arrivalTime
+  ) {
+    const diffMinutes = Math.round(
+      (new Date(arrivalTime).getTime() - new Date(departureTime).getTime()) /
+        60000,
+    );
+    if (Number.isFinite(diffMinutes) && diffMinutes > 0) {
+      durationMinutes = diffMinutes;
+    }
+  }
+
   const ratingData = resolveBusCompanyRating(
     trip.tuyenXe.nhaXe.tenNhaXe,
     companyRating,
@@ -499,7 +513,7 @@ function mapTrip(
       origin: trip.tuyenXe.diemDi,
       destination: trip.tuyenXe.diemDen,
       distance: null,
-      durationMinutes: trip.tuyenXe.thoiGianChayPhut ?? null,
+      durationMinutes,
     },
     departureTime,
     arrivalTime,
@@ -1020,37 +1034,113 @@ export class TripsService {
 
     if (!hasLocationOrStation) {
       if (dto.from || dto.to || dto.busCompanyId || dto.operator) {
-        where.tuyenXe = {};
+        const tuyenXeWhere: Prisma.TuyenXeWhereInput = {};
+        const andConditions: Prisma.ChuyenXeWhereInput[] = [];
+        const canQueryStations =
+          typeof this.prisma.diemDonTra?.findMany === 'function';
+
         if (dto.from) {
-          where.tuyenXe.AND = [
-            {
-              OR: locationSearchTerms(codeToCity(dto.from)!, catalogue).map(
-                (term) => ({
-                  diemDi: { contains: term },
-                }),
-              ),
-            },
-          ];
+          const fromTrimmed = dto.from.trim();
+          const fromLower = fromTrimmed.toLowerCase();
+          const fromMatchedStations =
+            fromTrimmed && canQueryStations
+              ? await this.prisma.diemDonTra.findMany({
+                  where: {
+                    trangThai: 'HOAT_DONG',
+                    tenDiem: { contains: fromTrimmed },
+                  },
+                  select: { diemDonTraId: true, tenDiem: true },
+                })
+              : [];
+          const fromMatchedIds = fromMatchedStations
+            .filter(
+              (s) => !s.tenDiem || s.tenDiem.toLowerCase().includes(fromLower),
+            )
+            .map((s) => s.diemDonTraId);
+          const fromRouteFilter: Prisma.TuyenXeWhereInput = {
+            OR: locationSearchTerms(codeToCity(dto.from)!, catalogue).map(
+              (term) => ({
+                diemDi: { contains: term },
+              }),
+            ),
+          };
+          if (fromMatchedIds.length > 0) {
+            andConditions.push({
+              OR: [
+                { tuyenXe: fromRouteFilter },
+                {
+                  diemDonTraChuyenXes: {
+                    some: {
+                      loaiDiem: 'DON',
+                      diemDonTraId: { in: fromMatchedIds },
+                      diemDonTra: { trangThai: 'HOAT_DONG' },
+                    },
+                  },
+                },
+              ],
+            });
+          } else {
+            tuyenXeWhere.AND = [fromRouteFilter];
+          }
         }
         if (dto.to) {
-          const originFilter = where.tuyenXe.AND as
-            Prisma.TuyenXeWhereInput[] | undefined;
-          where.tuyenXe.AND = [
-            ...(originFilter ?? []),
-            {
-              OR: locationSearchTerms(codeToCity(dto.to)!, catalogue).map(
-                (term) => ({
-                  diemDen: { contains: term },
-                }),
-              ),
-            },
-          ];
+          const toTrimmed = dto.to.trim();
+          const toLower = toTrimmed.toLowerCase();
+          const toMatchedStations =
+            toTrimmed && canQueryStations
+              ? await this.prisma.diemDonTra.findMany({
+                  where: {
+                    trangThai: 'HOAT_DONG',
+                    tenDiem: { contains: toTrimmed },
+                  },
+                  select: { diemDonTraId: true, tenDiem: true },
+                })
+              : [];
+          const toMatchedIds = toMatchedStations
+            .filter(
+              (s) => !s.tenDiem || s.tenDiem.toLowerCase().includes(toLower),
+            )
+            .map((s) => s.diemDonTraId);
+          const toRouteFilter: Prisma.TuyenXeWhereInput = {
+            OR: locationSearchTerms(codeToCity(dto.to)!, catalogue).map(
+              (term) => ({
+                diemDen: { contains: term },
+              }),
+            ),
+          };
+          if (toMatchedIds.length > 0) {
+            andConditions.push({
+              OR: [
+                { tuyenXe: toRouteFilter },
+                {
+                  diemDonTraChuyenXes: {
+                    some: {
+                      loaiDiem: 'TRA',
+                      diemDonTraId: { in: toMatchedIds },
+                      diemDonTra: { trangThai: 'HOAT_DONG' },
+                    },
+                  },
+                },
+              ],
+            });
+          } else {
+            const originFilter = tuyenXeWhere.AND as
+              | Prisma.TuyenXeWhereInput[]
+              | undefined;
+            tuyenXeWhere.AND = [...(originFilter ?? []), toRouteFilter];
+          }
         }
         if (dto.busCompanyId) {
-          where.tuyenXe.nhaXeId = dto.busCompanyId;
+          tuyenXeWhere.nhaXeId = dto.busCompanyId;
         }
         if (dto.operator) {
-          where.tuyenXe.nhaXe = { tenNhaXe: { contains: dto.operator } };
+          tuyenXeWhere.nhaXe = { tenNhaXe: { contains: dto.operator } };
+        }
+        if (Object.keys(tuyenXeWhere).length > 0) {
+          where.tuyenXe = tuyenXeWhere;
+        }
+        if (andConditions.length > 0) {
+          where.AND = andConditions;
         }
       }
     } else {
