@@ -238,7 +238,7 @@ function isValidCargoItem(item: ILuggageItem): boolean {
 }
 
 function generateRoundTripComboCode() {
-  return `RT${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
+  return `RT-${Date.now().toString(36).toUpperCase()}${Math.random().toString(36).substring(2, 6).toUpperCase()}`;
 }
 
 export const RoundTripBooking: React.FC<RoundTripBookingProps> = ({
