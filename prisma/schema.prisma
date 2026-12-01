@@ -697,6 +697,7 @@ model LoaiHangHoa {
 model HangHoa {
   hangHoaId        Int              @id @default(autoincrement()) @db.Int
   tenHang          String           @db.VarChar(150)
+  phanLoaiCuoc     String?          @db.VarChar(30)
   soLuong          Int              @db.Int
   khoiLuong        Decimal          @db.Decimal(10, 2)
   chieuDai         Decimal?         @db.Decimal(10, 2)

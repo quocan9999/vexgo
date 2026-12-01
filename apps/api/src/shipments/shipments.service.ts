@@ -75,6 +75,7 @@ const SHIPMENT_CANCELLATION_SELECT = {
     },
   },
   hangHoas: { include: { loaiHangHoa: true } },
+  chiTietCuocGuiHangs: { select: { chiTietCuocGuiHangId: true } },
   donGiaoDich: {
     select: {
       donGiaoDichId: true,
@@ -588,12 +589,15 @@ export class ShipmentsService {
         {
           senderPointId: shipment.diemGuiId,
           receiverPointId: shipment.diemNhanId,
+          pricingContext: shipment.donGiaoDich.phieuDatVe && shipment.chiTietCuocGuiHangs.length === 0
+            ? 'BOOKING_LUGGAGE' : 'CARGO_TARIFF',
           items: shipment.hangHoas.map((item) => {
             const measured = dto.items.find(
               (i) => i.cargoId === item.hangHoaId,
             )!;
             return {
               name: item.tenHang,
+              tariffType: item.phanLoaiCuoc,
               quantity: item.soLuong,
               loaiHangHoaId: item.loaiHangHoaId,
               weight: measured.weight,
@@ -1715,8 +1719,11 @@ export class ShipmentsService {
           {
             senderPointId: shipment.diemGuiId,
             receiverPointId: shipment.diemNhanId,
+            pricingContext: isAttachedToTicketBooking && shipment.chiTietCuocGuiHangs.length === 0
+              ? 'BOOKING_LUGGAGE' : 'CARGO_TARIFF',
             items: remainingItems.map((item) => ({
               name: item.tenHang,
+              tariffType: item.phanLoaiCuoc,
               quantity: item.soLuong,
               loaiHangHoaId: item.loaiHangHoaId,
               weight: Number(item.khoiLuong),
@@ -1746,7 +1753,10 @@ export class ShipmentsService {
             },
           });
         }
-      } catch {
+      } catch (error) {
+        // Classified accompanying items must never silently fall back to an
+        // item-count ratio: vehicle and package prices can differ substantially.
+        if (isAttachedToTicketBooking && remainingItems.some(item => item.phanLoaiCuoc != null)) throw error;
         const remainingRatio =
           remainingItems.length / shipment.hangHoas.length;
         newBaseFee = shipment.cuocChinh

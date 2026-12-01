@@ -12,6 +12,7 @@ import { configureApi } from '../../../src/common/configure-api.js';
 import { PrismaService } from '../../../src/prisma/prisma.service.js';
 import { SeatHoldsService } from '../../../src/seat-holds/seat-holds.service.js';
 import { CargoCapacityService } from '../../../src/cargo-capacity/cargo-capacity.service.js';
+import { CargoPricingService } from '../../../src/cargo-pricing/cargo-pricing.service.js';
 import { ShipmentPersistenceService } from '../../../src/shipments/shipment-persistence.service.js';
 import { PromotionsService } from '../../../src/promotions/promotions.service.js';
 import { ShipmentsService } from '../../../src/shipments/shipments.service.js';
@@ -117,6 +118,7 @@ describe('Booking API & Ticket Status History Lifecycle with MySQL (Integration)
   let customerAccountId: number;
   let customerPrincipal: AuthPrincipal;
   let customerPhone: string;
+  let luggageOperator: AuthPrincipal;
 
   const standaloneShipmentPayload = (quantity = 1, loaiHangHoaId = cargoTypeId) => ({
     tripId,
@@ -135,6 +137,7 @@ describe('Booking API & Ticket Status History Lifecycle with MySQL (Integration)
       quantity: number;
       type?: string;
       weight?: number;
+      motorbikeModel?: string;
       length?: number;
       width?: number;
       height?: number;
@@ -580,6 +583,15 @@ describe('Booking API & Ticket Status History Lifecycle with MySQL (Integration)
         nhanVienId: null,
         nhaXeId: null,
         };
+      const operator = await fixtureTx.taiKhoan.create({ data: {
+        soDienThoai: `095${phoneSuffix}`, matKhau: 'qa-only', loaiTaiKhoan: 'QUAN_TRI', daXacThucSoDienThoai: true,
+        trangThai: 'HOAT_DONG', nhanVien: { create: {
+          maNhanVien: `NV-LUG-${suffix}`, nhaXeId: busCompanyId, trangThaiLamViec: 'DANG_LAM_VIEC',
+        } },
+      }, include: { nhanVien: true } });
+      luggageOperator = { taiKhoanId: operator.taiKhoanId, sessionId: `luggage-${suffix}`,
+        nhaXeId: busCompanyId, nhanVienId: operator.nhanVien!.nhanVienId, roles: ['NHA_XE_ADMIN'],
+        permissions: ['shipment:read', 'shipment:update'] };
     }, { maxWait: 10_000, timeout: 30_000 });
 
   }, 30_000);
@@ -701,6 +713,10 @@ describe('Booking API & Ticket Status History Lifecycle with MySQL (Integration)
               });
             }
             if (busCompanyId) {
+              if (luggageOperator) {
+                await cleanupTx.nhanVien.deleteMany({ where: { taiKhoanId: luggageOperator.taiKhoanId } });
+                await cleanupTx.taiKhoan.deleteMany({ where: { taiKhoanId: luggageOperator.taiKhoanId } });
+              }
               await cleanupTx.nhaXe.deleteMany({
                 where: { nhaXeId: busCompanyId },
               });
@@ -1559,7 +1575,7 @@ describe('Booking API & Ticket Status History Lifecycle with MySQL (Integration)
     expect(order.phieuDatVe?.lichSuTrangThais).toHaveLength(2);
   });
 
-  it('still expires unpaid cargo bookings and releases seats/capacity without restoring promotion usage', async () => {
+  it('expires unpaid cargo bookings and releases seats, capacity and reserved promotion usage', async () => {
     const f = await guardedCargoFixture(false, 1, false);
     expect(await app.get(PaymentsService).expireBookingIfExpired(f.booking.bookingId, new Date(Date.now() + 11 * 60_000))).toBe(true);
     const [order, promo, capacity] = await cancellationSnapshot(f.booking.orderId, f.promotion.khuyenMaiId);
@@ -1569,8 +1585,8 @@ describe('Booking API & Ticket Status History Lifecycle with MySQL (Integration)
     expect(order.phieuDatVe?.ves[0].gheChuyenXe.trangThai).toBe('TRONG');
     expect(order.phieuGuiHang?.trangThai).toBe('DA_HUY');
     expect(capacity?.capacities.HANG_NHE.used).toBe(0);
-    expect(order.phieuDatVe?.suDungKhuyenMai).not.toBeNull();
-    expect(promo.soLuotDaSuDung).toBe(1);
+    expect(order.phieuDatVe?.suDungKhuyenMai).toBeNull();
+    expect(promo.soLuotDaSuDung).toBe(0);
     expect(order.thanhToans.filter(p => p.loaiGiaoDich === 'HOAN_TIEN')).toHaveLength(0);
   });
 
@@ -2263,7 +2279,7 @@ describe('Booking API & Ticket Status History Lifecycle with MySQL (Integration)
     ).toBe(1);
   });
 
-  it('expires a pending promoted booking without restoring quota or deleting its ledger', async () => {
+  it('releases reserved promotion quota exactly once when a pending booking expires', async () => {
     const promotion = await createPromotion({ quota: 2 });
     const hold = await request(app.getHttpServer())
       .post('/api/v1/seat-holds')
@@ -2288,13 +2304,15 @@ describe('Booking API & Ticket Status History Lifecycle with MySQL (Integration)
     expect(
       (await prisma.phieuDatVe.findUniqueOrThrow({ where: { phieuDatVeId: bookingId } })).trangThai,
     ).toBe('DA_HUY');
-    expect(await prisma.suDungKhuyenMai.count({ where: { phieuDatVeId: bookingId } })).toBe(1);
+    expect(await prisma.suDungKhuyenMai.count({ where: { phieuDatVeId: bookingId } })).toBe(0);
     expect(
       (await prisma.khuyenMai.findUniqueOrThrow({ where: { khuyenMaiId: promotion.khuyenMaiId } })).soLuotDaSuDung,
-    ).toBe(1);
+    ).toBe(0);
     expect(
       (await prisma.gheChuyenXe.findUniqueOrThrow({ where: { gheChuyenXeId: tripSeatIds[0] } })).trangThai,
     ).toBe('TRONG');
+    expect(await app.get(PaymentsService).expireBookingIfExpired(bookingId, new Date(Date.now() + 12 * 60_000))).toBe(false);
+    expect((await prisma.khuyenMai.findUniqueOrThrow({ where: { khuyenMaiId: promotion.khuyenMaiId } })).soLuotDaSuDung).toBe(0);
   });
 
   it('applies a booking promotion only to tickets when cargo is attached', async () => {
@@ -2487,6 +2505,112 @@ describe('Booking API & Ticket Status History Lifecycle with MySQL (Integration)
     });
     expect(await prisma.thanhToan.count({ where: { donGiaoDichId: saved.donGiaoDichId } })).toBe(1);
     expect(await prisma.lichSuTrangThaiPhieuDatVe.count({ where: { phieuDatVeId: booking.bookingId, trangThaiMoi: 'DA_THANH_TOAN' } })).toBe(1);
+  });
+
+  it.each([
+    { type: 'Vali', model: undefined, classification: 'KIEN_HANG', fee: 25000 },
+    { type: 'Xe đạp', model: undefined, classification: 'XE_DAP', fee: 70000 },
+    { type: 'Xe máy', model: 'Xe tay ga lớn / SH', classification: 'XE_MAY_LON', fee: 290000 },
+  ])('retains configured accompanied tariff through partial cancellation and acceptance: $classification', async ({ type, model, classification, fee }) => {
+    await prisma.nhaXe.update({ where: { nhaXeId: busCompanyId }, data: { cauHinhHanhLy: JSON.stringify({ default: {
+      packageS: 25000, bicycle: 70000, motorcycleBig: 290000, fragileSurcharge: 20000,
+    } }) } });
+    await prisma.chuyenXe.update({ where: { chuyenXeId: tripId }, data: { sucChuaXeMay: 2, sucChuaHangCongKenh: 2, sucChuaHangNhe: 4 } });
+    const vehicle = type !== 'Vali';
+    try {
+      if (type === 'Xe máy') await prisma.loaiHangHoa.update({ where: { loaiHangHoaId: bulkyCargoTypeId }, data: { nhomSucChua: 'XE_MAY' } });
+      currentPrincipal = customerPrincipal;
+      const hold = await request(app.getHttpServer()).post('/api/v1/seat-holds').send({ tripId, seatIds: [tripSeatIds[0]] });
+      const bookingResponse = await request(app.getHttpServer()).post('/api/v1/bookings').send({
+        ...bookingWithCargoPayload(hold.body.data.holdToken, []),
+        cargoItems: [
+          { name: 'Đồ của khách', type, motorbikeModel: model, loaiHangHoaId: vehicle ? bulkyCargoTypeId : cargoTypeId, quantity: 1, weight: vehicle ? 0 : 2, category: 'fragile' },
+          { name: 'Kiện hủy', type: 'Vali', loaiHangHoaId: cargoTypeId, quantity: 1, weight: 2 },
+        ],
+      });
+      expect(bookingResponse.status, JSON.stringify(bookingResponse.body)).toBe(201);
+      expect(bookingResponse.body.data.shippingFee).toBe(fee + 25000 + 20000);
+      const shipmentId = bookingResponse.body.data.shipment.shipmentId;
+      const read = () => prisma.phieuGuiHang.findUniqueOrThrow({ where: { phieuGuiHangId: shipmentId }, include: { hangHoas: { orderBy: { hangHoaId: 'asc' } }, donGiaoDich: true } });
+      const original = await read();
+      expect(original.hangHoas[0].phanLoaiCuoc).toBe(classification);
+      if (type === 'Vali') {
+        const pricing = app.get(CargoPricingService);
+        const calculate = pricing.calculate.bind(pricing);
+        const fault = vi.spyOn(pricing, 'calculate').mockImplementationOnce(async (...args) => {
+          await calculate(...args);
+          throw new Error('Injected accompanied cargo repricing failure');
+        });
+        try {
+          const failed = await request(app.getHttpServer()).post('/api/v1/shipments/cancel')
+            .set('X-Forwarded-For', `198.51.100.${cancellationClient}`).send({
+              waybillCode: original.maVanDon, phoneNumber: customerPhone, itemIds: [original.hangHoas[1].hangHoaId],
+            });
+          expect(failed.status).toBe(500);
+          expect(await read()).toEqual(original);
+        } finally { fault.mockRestore(); }
+      }
+      const cancelled = await request(app.getHttpServer()).post('/api/v1/shipments/cancel')
+        .set('X-Forwarded-For', `192.0.2.${cancellationClient}`).send({
+          waybillCode: original.maVanDon, phoneNumber: customerPhone, itemIds: [original.hangHoas[1].hangHoaId],
+        });
+      expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
+      const remaining = await read();
+      expect(remaining.hangHoas).toHaveLength(1);
+      expect(remaining.cuocChinh.toNumber()).toBe(fee);
+      expect(remaining.phiDichVu.toNumber()).toBe(20000);
+      expect(remaining.tongPhi.toNumber()).toBe(fee + 20000);
+      currentPrincipal = luggageOperator;
+      const accepted = await request(app.getHttpServer()).post(`/api/v1/shipments/${shipmentId}/accept`).send({
+        confirmPriceChange: false, items: [{ cargoId: remaining.hangHoas[0].hangHoaId, weight: vehicle ? (type === 'Xe máy' ? 100 : 15) : 2 }],
+      });
+      expect(accepted.status, JSON.stringify(accepted.body)).toBe(201);
+      const final = await read();
+      expect(final.trangThai).toBe('DA_TIEP_NHAN');
+      expect(final.cuocChinh.toNumber()).toBe(fee);
+      expect(final.tongPhi.toNumber()).toBe(fee + 20000);
+      expect(final.donGiaoDich.tongTien).toEqual(remaining.donGiaoDich.tongTien);
+      expect(final.hangHoas[0].phanLoaiCuoc).toBe(classification);
+    } finally {
+      await prisma.nhaXe.update({ where: { nhaXeId: busCompanyId }, data: { cauHinhHanhLy: null } });
+      await prisma.loaiHangHoa.update({ where: { loaiHangHoaId: bulkyCargoTypeId }, data: { nhomSucChua: 'HANG_CONG_KENH' } });
+    }
+  });
+
+  it('retains saved cargo-tariff source after removing an unclassified accompanied item', async () => {
+    await prisma.nhaXe.update({ where: { nhaXeId: busCompanyId }, data: { cauHinhHanhLy: JSON.stringify({ default: { packageS: 25000 } }) } });
+    try {
+      currentPrincipal = customerPrincipal;
+      const hold = await request(app.getHttpServer()).post('/api/v1/seat-holds').send({ tripId, seatIds: [tripSeatIds[0]] });
+      const created = await request(app.getHttpServer()).post('/api/v1/bookings').send({
+        ...bookingWithCargoPayload(hold.body.data.holdToken, []),
+        cargoItems: [
+          { name: 'Đã phân loại', type: 'Vali', loaiHangHoaId: cargoTypeId, quantity: 1, weight: 2 },
+          { name: 'Chưa phân loại', loaiHangHoaId: cargoTypeId, quantity: 1, weight: 2 },
+        ],
+      });
+      expect(created.status, JSON.stringify(created.body)).toBe(201);
+      expect(created.body.data.shippingFee).toBe(60000);
+      const id = created.body.data.shipment.shipmentId;
+      const read = () => prisma.phieuGuiHang.findUniqueOrThrow({ where: { phieuGuiHangId: id }, include: { hangHoas: { orderBy: { hangHoaId: 'asc' } }, chiTietCuocGuiHangs: true } });
+      const before = await read();
+      expect(before.chiTietCuocGuiHangs).toHaveLength(1);
+      expect(before.hangHoas.map(item => item.phanLoaiCuoc)).toEqual(['KIEN_HANG', null]);
+      const cancelled = await request(app.getHttpServer()).post('/api/v1/shipments/cancel')
+        .set('X-Forwarded-For', `192.0.2.${cancellationClient}`).send({
+          waybillCode: before.maVanDon, phoneNumber: customerPhone, itemIds: [before.hangHoas[1].hangHoaId],
+        });
+      expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
+      const remaining = await read();
+      expect(remaining.cuocChinh.toNumber()).toBe(60000);
+      expect(remaining.chiTietCuocGuiHangs).toHaveLength(1);
+      currentPrincipal = luggageOperator;
+      const accepted = await request(app.getHttpServer()).post(`/api/v1/shipments/${id}/accept`).send({
+        confirmPriceChange: false, items: [{ cargoId: remaining.hangHoas[0].hangHoaId, weight: 2 }],
+      });
+      expect(accepted.status, JSON.stringify(accepted.body)).toBe(201);
+      expect((await read()).cuocChinh.toNumber()).toBe(60000);
+    } finally { await prisma.nhaXe.update({ where: { nhaXeId: busCompanyId }, data: { cauHinhHanhLy: null } }); }
   });
 
   it('uses the same database-backed cargo rate and one-time service fees for booking-attached and standalone shipments', async () => {

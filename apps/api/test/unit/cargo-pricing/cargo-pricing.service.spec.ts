@@ -574,6 +574,7 @@ describe('CargoPricingService exclusive lower bracket boundary', () => {
     const result = await new CargoPricingService().calculate(tx, trip, {
       senderPointId: 11,
       receiverPointId: 12,
+      pricingContext: 'BOOKING_LUGGAGE',
       bookingLimits: {
         maxNonVehiclePackageWeightKg: 40,
         maxNonVehicleDimensionsCm: { length: 150, width: 80, height: 80 },
@@ -590,6 +591,7 @@ describe('CargoPricingService exclusive lower bracket boundary', () => {
         {
           name: 'Honda SH',
           physicalType: 'Xe máy',
+          vehicleModel: 'Xe tay ga',
           loaiHangHoaId: 22,
           quantity: 1,
           weight: 120,
@@ -604,5 +606,43 @@ describe('CargoPricingService exclusive lower bracket boundary', () => {
     expect(result.totalFee.toNumber()).toBe(380000);
     expect(result.rates).toEqual([]);
     expect(tx.bangCuocGuiHang.findMany).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Xe tay ga lớn / SH', 290000],
+    ['Xe côn tay / Moto', 290000],
+    ['Xe tay ga', 210000],
+    ['Xe số', 150000],
+  ])('prices explicit motorcycle model without relying on its arbitrary name: %s', async (vehicleModel, expected) => {
+    const tx = makeTransaction({ busCompany: { cauHinhHanhLy: JSON.stringify({ default: {
+      motorcycleBig: 290000, motorcycleScooter: 210000, motorcycleWave: 150000,
+    } }) }, types: [{ ...cargoType, nhomSucChua: 'XE_MAY' }] });
+    const result = await new CargoPricingService().calculate(tx, trip, {
+      pricingContext: 'BOOKING_LUGGAGE',
+      senderPointId: 11, receiverPointId: 12,
+      items: [{ name: 'Đồ của khách', physicalType: 'Xe máy', vehicleModel, quantity: 1, weight: 100 }],
+    });
+    expect(result.baseFee.toNumber()).toBe(expected);
+    expect(result.rates).toEqual([]);
+  });
+
+  it('does not couple accompanied pricing context to booking weight limits', async () => {
+    const tx = makeTransaction({ busCompany: { cauHinhHanhLy: JSON.stringify({ default: { packageS: 25000 } }) } });
+    const result = await new CargoPricingService().calculate(tx, trip, {
+      pricingContext: 'BOOKING_LUGGAGE',
+      senderPointId: 11, receiverPointId: 12,
+      items: [{ name: 'Máy ảnh', physicalType: 'Vali', quantity: 1, weight: 2 }],
+    });
+    expect(result.baseFee.toNumber()).toBe(25000);
+  });
+
+  it.each(['BOOKING_LUGGAGE', 'CARGO_TARIFF'] as const)('retains tariff pricing for unclassified legacy items: %s', async pricingContext => {
+    const tx = makeTransaction({ busCompany: { cauHinhHanhLy: JSON.stringify({ default: { packageS: 25000 } }) } });
+    const result = await new CargoPricingService().calculate(tx, trip, {
+      pricingContext, senderPointId: 11, receiverPointId: 12,
+      items: [{ name: 'Xe đạp là tên hàng tùy ý', tariffType: null, quantity: 1, weight: 2, loaiHangHoaId: 21 }],
+    });
+    expect(result.baseFee.toNumber()).toBe(60000);
+    expect(result.rates[0].bangCuocGuiHangId).toBe(31);
   });
 });

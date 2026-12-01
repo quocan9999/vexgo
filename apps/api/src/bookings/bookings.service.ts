@@ -567,6 +567,7 @@ export class BookingsService {
             {
               senderPointId: dto.senderPointId,
               receiverPointId: dto.receiverPointId,
+              pricingContext: 'BOOKING_LUGGAGE',
               bookingLimits: {
                 maxNonVehiclePackageWeightKg: 40,
                 maxNonVehicleDimensionsCm: {
@@ -578,6 +579,7 @@ export class BookingsService {
               items: dto.cargoItems!.map((item) => ({
                 name: item.name,
                 physicalType: item.type,
+                vehicleModel: item.motorbikeModel || item.bicycleType,
                 quantity: item.quantity,
                 weight: item.weight,
                 loaiHangHoaId: item.loaiHangHoaId,
@@ -963,6 +965,7 @@ export class BookingsService {
 
               return {
                 name: item.name.trim(),
+                tariffType: resolvedItem.input.tariffType,
                 quantity: item.quantity,
                 unitWeight: resolvedItem.effectiveUnitWeight,
                 length: item.length || null,

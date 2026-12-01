@@ -10,6 +10,7 @@ import {
   type LuggageRates,
 } from '../bus-companies/dto/luggage-rates.dto.js';
 import { assertValidCargoDimensions } from './cargo-dimensions.validation.js';
+import { physicalTypeForTariff, resolveCargoTariffType } from './cargo-tariff.js';
 
 type CapacityGroup = 'XE_MAY' | 'HANG_CONG_KENH' | 'HANG_NHE';
 
@@ -25,6 +26,8 @@ export interface CargoPricingItemInput {
   quantity: number;
   weight: number | Prisma.Decimal;
   physicalType?: string;
+  vehicleModel?: string;
+  tariffType?: string | null;
   categoryName?: string;
   loaiHangHoaId?: number;
   length?: number;
@@ -34,6 +37,7 @@ export interface CargoPricingItemInput {
 }
 
 export interface CargoPricingInput {
+  pricingContext?: 'BOOKING_LUGGAGE' | 'CARGO_TARIFF';
   items: CargoPricingItemInput[];
   senderPointId?: number;
   receiverPointId?: number;
@@ -125,38 +129,13 @@ function resolveItemFeeFromLuggageRates(
   effectiveUnitWeight: Prisma.Decimal,
   rates: LuggageRates,
 ): Prisma.Decimal {
-  const normalizedPhysicalType = normalizeText(item.physicalType ?? '');
-  const combinedText = `${normalizedPhysicalType} ${normalizeText(item.name ?? '')}`;
-
   let unitFee: number;
-  if (
-    normalizedPhysicalType.includes('XE ĐẠP') ||
-    normalizedPhysicalType.includes('BICYCLE')
-  ) {
+  if (item.tariffType === 'XE_DAP') {
     unitFee = rates.bicycle ?? DEFAULT_LUGGAGE_RATES.bicycle;
-  } else if (
-    normalizedPhysicalType.includes('XE MÁY') ||
-    normalizedPhysicalType.includes('MOTORCYCLE')
-  ) {
-    if (
-      combinedText.includes('PHÂN KHỐI LỚN') ||
-      combinedText.includes('PKL') ||
-      combinedText.includes('CÔN TAY') ||
-      combinedText.includes('BIG') ||
-      combinedText.includes('MÔ TÔ') ||
-      combinedText.includes('MOTO')
-    ) {
+  } else if (item.tariffType?.startsWith('XE_MAY_')) {
+    if (item.tariffType === 'XE_MAY_LON') {
       unitFee = rates.motorcycleBig ?? DEFAULT_LUGGAGE_RATES.motorcycleBig;
-    } else if (
-      combinedText.includes('TAY GA') ||
-      combinedText.includes('SCOOTER') ||
-      combinedText.includes('SH') ||
-      combinedText.includes('VESPA') ||
-      combinedText.includes('AIRBLADE') ||
-      combinedText.includes('VISION') ||
-      combinedText.includes('LEAD') ||
-      combinedText.includes('LIBERTY')
-    ) {
+    } else if (item.tariffType === 'XE_MAY_TAY_GA') {
       unitFee =
         rates.motorcycleScooter ?? DEFAULT_LUGGAGE_RATES.motorcycleScooter;
     } else {
@@ -294,7 +273,10 @@ export class CargoPricingService {
     let hasFragile = Boolean(input.isFragile);
     let hasValuable = Boolean(input.isValuable);
 
-    for (const item of input.items) {
+    for (const originalItem of input.items) {
+      const tariffType = resolveCargoTariffType(originalItem);
+      const item = { ...originalItem, tariffType,
+        physicalType: originalItem.physicalType ?? physicalTypeForTariff(tariffType) };
       if (item.serviceType === 'FRAGILE') {
         hasFragile = true;
       } else if (item.serviceType === 'VALUABLE') {
@@ -489,8 +471,8 @@ export class CargoPricingService {
     }
 
     const company =
-      trip.nhaXeId && (tx as any).nhaXe?.findUnique
-        ? await (tx as any).nhaXe.findUnique({
+      trip.nhaXeId && tx.nhaXe?.findUnique
+        ? await tx.nhaXe.findUnique({
             where: { nhaXeId: trip.nhaXeId },
             select: { cauHinhHanhLy: true },
           })
@@ -506,7 +488,8 @@ export class CargoPricingService {
     const rates: CargoPricingResult['rates'] = [];
     let baseFee = new Prisma.Decimal(0);
 
-    if (input.bookingLimits !== undefined && hasCompanyLuggageConfig) {
+    if (input.pricingContext === 'BOOKING_LUGGAGE' && hasCompanyLuggageConfig &&
+        resolvedItems.every(item => item.input.tariffType !== undefined)) {
       for (const resolvedItem of resolvedItems) {
         baseFee = baseFee.plus(
           resolveItemFeeFromLuggageRates(

@@ -14,6 +14,7 @@ export interface ShipmentPersistenceItemInput {
   height?: DecimalInput | null;
   description?: string | null;
   cargoTypeId: number;
+  tariffType?: string | null;
 }
 
 export interface ShipmentPersistenceRateInput {
@@ -110,6 +111,7 @@ export class ShipmentPersistenceService {
       const createdItem = await tx.hangHoa.create({
         data: {
           tenHang: item.name,
+          phanLoaiCuoc: item.tariffType ?? null,
           soLuong: item.quantity,
           khoiLuong: new Prisma.Decimal(item.unitWeight),
           khoiLuongKhaiBao:
