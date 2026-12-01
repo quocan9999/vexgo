@@ -560,7 +560,8 @@ export function TripList() {
     : 'Ngày về';
 
   // Route key: changes when from/to/date change → used to auto-reset selections
-  const routeKey = `${origin}|${destination}|${date}|${returnDate || ''}|${tripType || 'one-way'}|${fromAreaId || ''}|${toAreaId || ''}`;
+  const routeKey = JSON.stringify([origin, destination, date, returnDate, tripType || 'one-way', fromAreaId, toAreaId,
+    fromLocationId, toLocationId, fromStationId, toStationId]);
 
   // Selected trips keyed by routeKey (auto-resets when search criteria change)
   const [selectedOutboundKeyed, setSelectedOutboundKeyed] = useState<{

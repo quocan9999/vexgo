@@ -4,7 +4,7 @@ import type { AnchorHTMLAttributes } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CustomersManagement } from '@/features/customers/components/customers-management';
 import { CustomerWorkspace } from '@/features/customers/components/customer-workspace';
-import { setEmployeeAdminTestSession } from './admin-auth-test-session';
+import { setAdminTestSession, setEmployeeAdminTestSession } from './admin-auth-test-session';
 
 const pushMock = vi.fn();
 vi.mock('next/navigation', () => ({
@@ -299,8 +299,27 @@ describe('Customer Directory & Detail (/customers)', () => {
     expect(patchReq?.url).toContain('/api/v1/customers/101/status');
   });
 
-  it('allows permanent lock without date input on detail workspace', async () => {
+  it('does not offer a permanent global account lock to tenant staff', async () => {
     const { requests } = installApi();
+    render(<CustomerWorkspace customerId={101} />);
+    expect(await screen.findByText('KH000101')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Khóa tài khoản' }));
+    const confirmDialog = await screen.findByRole('alertdialog');
+    expect(within(confirmDialog).queryByRole('radio', { name: 'Khóa vĩnh viễn' })).toBeNull();
+    expect(within(confirmDialog).getByLabelText(/Tạm khóa đến ngày/i)).toBeTruthy();
+    expect(requests.some(request => request.method === 'PATCH')).toBe(false);
+  });
+
+  it('allows an authorized Super Admin to permanently lock without a date', async () => {
+    const { requests } = installApi();
+    setAdminTestSession({
+      status: 'authenticated',
+      session: {
+        accountId: 1, fullName: 'Super Admin', phoneNumber: '+84900000001', email: 'admin@vexgo.test',
+        roles: ['SUPER_ADMIN'], permissions: ['customer:read', 'customer:update_status'],
+        employee: null, busCompanyId: null,
+      },
+    });
     render(<CustomerWorkspace customerId={101} />);
 
     expect(await screen.findByText('KH000101')).toBeTruthy();
@@ -330,5 +349,9 @@ describe('Customer Directory & Detail (/customers)', () => {
 
     const patchReq = requests.find((r) => r.method === 'PATCH');
     expect(patchReq).toBeTruthy();
+    const patchOptions = vi.mocked(globalThis.fetch).mock.calls.find(([, options]) => options?.method === 'PATCH')?.[1];
+    expect(JSON.parse(String(patchOptions?.body))).toEqual({
+      status: 'BI_KHOA', reason: 'Vi phạm nghiêm trọng chính sách bảo mật',
+    });
   });
 });

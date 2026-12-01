@@ -21,6 +21,8 @@ import {
   getBookingPaymentDeadline,
 } from '../common/booking-payment-deadline.js';
 import type { AuthPrincipal } from '../auth/tokens/auth-principal.js';
+import { hasTenantRole } from '../auth/principal-scope.js';
+import { normalizePhone } from '../common/validation/vietnamese-phone.js';
 import { PaymentSettlementService } from './payment-settlement.service.js';
 import { lockPaymentOrder } from './payment-order-lock.js';
 import type {
@@ -30,6 +32,23 @@ import type {
 } from './dto/webhook.dto.js';
 
 const BOOKING_ORDER_PENDING_STATUS = 'CHO_THANH_TOAN';
+
+function safeHexCompare(
+  actual: string,
+  expected: string,
+  caseInsensitive = false,
+): boolean {
+  const actualNormalized = caseInsensitive ? actual.toLowerCase() : actual;
+  const expectedNormalized = caseInsensitive
+    ? expected.toLowerCase()
+    : expected;
+  const actualBuf = Buffer.from(actualNormalized, 'utf8');
+  const expectedBuf = Buffer.from(expectedNormalized, 'utf8');
+  if (actualBuf.length !== expectedBuf.length) {
+    return false;
+  }
+  return timingSafeEqual(actualBuf, expectedBuf);
+}
 
 type SepayWebhookPayload = {
   id?: unknown;
@@ -482,6 +501,51 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       }
     }
 
+    if (tx.suDungKhuyenMai && tx.khuyenMai) {
+      const promoUsages = await tx.suDungKhuyenMai.findMany({
+        where: { phieuDatVeId: booking.phieuDatVeId },
+        select: { suDungKhuyenMaiId: true, khuyenMaiId: true },
+      });
+      if (promoUsages.length > 0) {
+        await tx.suDungKhuyenMai.deleteMany({
+          where: {
+            suDungKhuyenMaiId: {
+              in: promoUsages.map((u) => u.suDungKhuyenMaiId),
+            },
+          },
+        });
+        const countsByPromo = new Map<number, number>();
+        for (const usage of promoUsages) {
+          countsByPromo.set(
+            usage.khuyenMaiId,
+            (countsByPromo.get(usage.khuyenMaiId) ?? 0) + 1,
+          );
+        }
+        for (const [khuyenMaiId, decrementBy] of countsByPromo.entries()) {
+          const decremented = await tx.khuyenMai.updateMany({
+            where: {
+              khuyenMaiId,
+              soLuotDaSuDung: { gte: decrementBy },
+            },
+            data: {
+              soLuotDaSuDung: { decrement: decrementBy },
+            },
+          });
+          if (decremented.count === 0) {
+            await tx.khuyenMai.updateMany({
+              where: {
+                khuyenMaiId,
+                soLuotDaSuDung: { gt: 0 },
+              },
+              data: {
+                soLuotDaSuDung: 0,
+              },
+            });
+          }
+        }
+      }
+    }
+
     if (shipment && shipment.trangThai !== 'DA_HUY') {
       const shipmentUpdate = await tx.phieuGuiHang.updateMany({
         where: {
@@ -831,23 +895,12 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       const legacy = /^([A-Z0-9]{1,8})GD([A-F\d]{30})$/.exec(reference);
       if (legacy) references.add(`${legacy[1]}-GD-${legacy[2]}`);
     }
-    for (const token of content.split(/[\s,;+_-]+/)) {
+    for (const token of content.split(/[\s,;+]+/)) {
       const cleanToken = token.trim();
       if (cleanToken.length >= 4) {
         references.add(cleanToken);
       }
     }
-
-    // 1. Kiểm tra nếu mã chuyển khoản khớp comboCode khứ hồi
-    const comboOrders = this.prisma.donGiaoDich.findMany
-      ? await this.prisma.donGiaoDich.findMany({
-          where: {
-            comboCode: { in: [...references] },
-          },
-          include: { phieuDatVe: true, phieuGuiHang: true },
-          orderBy: { donGiaoDichId: 'asc' },
-        })
-      : [];
 
     let matchingOrders: Array<
       Prisma.DonGiaoDichGetPayload<{
@@ -855,61 +908,69 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       }>
     > = [];
 
-    if (comboOrders.length > 0) {
-      matchingOrders = comboOrders;
-    } else {
-      const candidates = (
-        await Promise.all(
-          [...references].map((reference) =>
-            this.prisma.donGiaoDich.findUnique({
-              where: { maDonGiaoDich: reference },
-              include: { phieuDatVe: true, phieuGuiHang: true },
-            }),
-          ),
-        )
-      ).filter(
-        (candidate): candidate is NonNullable<typeof candidate> =>
-          candidate !== null,
-      );
-
-      if (candidates.length > 0) {
-        const uniqueOrders = Array.from(
-          new Map(candidates.map((o) => [o.donGiaoDichId, o])).values(),
-        );
-        const firstWithCombo = uniqueOrders.find((o) => o.comboCode);
-        if (firstWithCombo?.comboCode && this.prisma.donGiaoDich.findMany) {
-          const allInCombo = await this.prisma.donGiaoDich.findMany({
-            where: { comboCode: firstWithCombo.comboCode },
+    // 1. Ưu tiên khớp chính xác theo maDonGiaoDich trước khi fallback sang comboCode
+    const candidates = (
+      await Promise.all(
+        [...references].map((reference) =>
+          this.prisma.donGiaoDich.findUnique({
+            where: { maDonGiaoDich: reference },
             include: { phieuDatVe: true, phieuGuiHang: true },
-            orderBy: { donGiaoDichId: 'asc' },
-          });
-          const comboSum = allInCombo.reduce(
-            (acc, cur) => acc + Number(cur.tongTien),
-            0,
-          );
-          if (transferAmount === comboSum) {
-            matchingOrders = allInCombo;
-          } else {
-            matchingOrders = [firstWithCombo];
-          }
-        } else if (uniqueOrders.length > 1) {
-          const ordersSum = uniqueOrders.reduce(
-            (acc, cur) => acc + Number(cur.tongTien),
-            0,
-          );
-          if (transferAmount === ordersSum) {
-            matchingOrders = uniqueOrders;
-          } else {
-            throw new BadRequestException({
-              error: 'SEPAY_REFERENCE_MISMATCH',
-              message:
-                'Mã thanh toán và nội dung chuyển khoản trỏ tới các đơn khác nhau.',
-            });
-          }
+          }),
+        ),
+      )
+    ).filter(
+      (candidate): candidate is NonNullable<typeof candidate> =>
+        candidate != null,
+    );
+
+    if (candidates.length > 0) {
+      const uniqueOrders = Array.from(
+        new Map(candidates.map((o) => [o.donGiaoDichId, o])).values(),
+      );
+      const firstWithCombo = uniqueOrders.find((o) => o.comboCode);
+      if (firstWithCombo?.comboCode && this.prisma.donGiaoDich.findMany) {
+        const allInCombo = await this.prisma.donGiaoDich.findMany({
+          where: {
+            comboCode: firstWithCombo.comboCode,
+          },
+          include: { phieuDatVe: true, phieuGuiHang: true },
+          orderBy: { donGiaoDichId: 'asc' },
+        });
+        const comboSum = allInCombo.reduce(
+          (acc, cur) => acc + Number(cur.tongTien),
+          0,
+        );
+        if (allInCombo.length > 0 && transferAmount === comboSum) {
+          matchingOrders = allInCombo;
         } else {
-          matchingOrders = uniqueOrders;
+          matchingOrders = [firstWithCombo];
         }
+      } else if (uniqueOrders.length > 1) {
+        const ordersSum = uniqueOrders.reduce(
+          (acc, cur) => acc + Number(cur.tongTien),
+          0,
+        );
+        if (transferAmount === ordersSum) {
+          matchingOrders = uniqueOrders;
+        } else {
+          throw new BadRequestException({
+            error: 'SEPAY_REFERENCE_MISMATCH',
+            message:
+              'Mã thanh toán và nội dung chuyển khoản trỏ tới các đơn khác nhau.',
+          });
+        }
+      } else {
+        matchingOrders = uniqueOrders;
       }
+    } else if (this.prisma.donGiaoDich.findMany) {
+      // Keep settled legs so retries retain the original total and stable event IDs.
+      matchingOrders = await this.prisma.donGiaoDich.findMany({
+        where: {
+          comboCode: { in: [...references] },
+        },
+        include: { phieuDatVe: true, phieuGuiHang: true },
+        orderBy: { donGiaoDichId: 'asc' },
+      });
     }
 
     if (matchingOrders.length === 0) {
@@ -950,8 +1011,13 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         },
       });
 
+      const payableOrdersCount = matchingOrders.filter(
+        (ord) =>
+          !(ord.trangThai === 'DA_THANH_TOAN' && Number(ord.tongTien) === 0),
+      ).length;
+
       if (
-        existingComboEvents.length >= matchingOrders.length &&
+        existingComboEvents.length >= payableOrdersCount &&
         existingComboEvents.every(
           (e) => e.trangThai === 'THANH_CONG' || e.trangThai === 'CAN_DOI_SOAT',
         )
@@ -966,6 +1032,9 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       for (let i = 0; i < matchingOrders.length; i++) {
         const ord = matchingOrders[i];
         const subAmount = Number(ord.tongTien);
+        if (ord.trangThai === 'DA_THANH_TOAN' && subAmount === 0) {
+          continue;
+        }
         const subTxId = `${transactionId}-${i + 1}`;
 
         const paymentFilter = {
@@ -1101,16 +1170,32 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     });
   }
 
+  private isPrivilegedOrUnscoped(principal?: AuthPrincipal): boolean {
+    if (!principal) return true;
+    return (
+      Boolean(principal.roles?.includes('SUPER_ADMIN')) ||
+      hasTenantRole(principal.roles ?? [])
+    );
+  }
+
   private async verifyCustomerOwnership(
     principal: AuthPrincipal | undefined,
     khachHangId?: number | null,
+    orderNhaXeId?: number | null,
     errorMessage = 'Bạn không có quyền truy cập thông tin thanh toán này.',
   ) {
     if (!principal) return;
-    if (
-      principal.roles?.includes('ADMIN') ||
-      principal.roles?.includes('OPERATOR')
-    ) {
+    if (principal.roles?.includes('SUPER_ADMIN')) {
+      return;
+    }
+    if (hasTenantRole(principal.roles ?? [])) {
+      if (
+        principal.nhaXeId == null ||
+        orderNhaXeId == null ||
+        principal.nhaXeId !== orderNhaXeId
+      ) {
+        throw new ForbiddenException(errorMessage);
+      }
       return;
     }
     const customer = await this.prisma.khachHang.findUnique({
@@ -1138,12 +1223,18 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     });
 
     if (!booking) {
+      if (!this.isPrivilegedOrUnscoped(principal)) {
+        throw new ForbiddenException(
+          'Bạn không có quyền thanh toán cho đơn đặt vé này.',
+        );
+      }
       throw new NotFoundException(`Đơn đặt vé #${bookingId} không tồn tại.`);
     }
 
     await this.verifyCustomerOwnership(
       principal,
       booking.donGiaoDich?.khachHangId,
+      booking.donGiaoDich?.nhaXeId,
       'Bạn không có quyền thanh toán cho đơn đặt vé này.',
     );
 
@@ -1390,7 +1481,11 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     return paymentResult;
   }
 
-  async getPaymentStatus(paymentId: number, principal?: AuthPrincipal) {
+  async getPaymentStatus(
+    paymentId: number,
+    principal?: AuthPrincipal,
+    guestLookup?: { orderCode?: string; phoneNumber?: string },
+  ) {
     const payment = await this.prisma.thanhToan.findUnique({
       where: { thanhToanId: Number(paymentId) },
       include: {
@@ -1404,16 +1499,45 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       },
     });
 
+    const hasGuestLookup = Boolean(
+      guestLookup?.orderCode?.trim() || guestLookup?.phoneNumber?.trim(),
+    );
+
     if (!payment) {
+      if (hasGuestLookup || !this.isPrivilegedOrUnscoped(principal)) {
+        throw new ForbiddenException(
+          'Bạn không có quyền truy cập thông tin thanh toán này.',
+        );
+      }
       throw new NotFoundException(
         `Giao dịch thanh toán #${paymentId} không tồn tại.`,
       );
     }
 
-    await this.verifyCustomerOwnership(
-      principal,
-      payment.donGiaoDich?.khachHangId,
-    );
+    if (principal) {
+      await this.verifyCustomerOwnership(
+        principal,
+        payment.donGiaoDich?.khachHangId,
+        payment.donGiaoDich?.nhaXeId,
+      );
+    } else if (hasGuestLookup) {
+      const orderCode = guestLookup?.orderCode?.trim() ?? '';
+      const phoneNumber = guestLookup?.phoneNumber?.trim() ?? '';
+      const order = payment.donGiaoDich;
+      if (
+        !order ||
+        order.khachHangId != null ||
+        !orderCode ||
+        !phoneNumber ||
+        order.maDonGiaoDich !== orderCode ||
+        normalizePhone(order.soDienThoaiKhachHang) !==
+          normalizePhone(phoneNumber)
+      ) {
+        throw new ForbiddenException(
+          'Bạn không có quyền truy cập thông tin thanh toán này.',
+        );
+      }
+    }
 
     // Purely READ-ONLY: do NOT mutate database!
     const isSuccess = payment.trangThai === 'THANH_CONG';
@@ -1500,6 +1624,11 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     });
 
     if (!payment) {
+      if (!this.isPrivilegedOrUnscoped(principal)) {
+        throw new ForbiddenException(
+          'Bạn không có quyền truy cập thông tin thanh toán này.',
+        );
+      }
       throw new NotFoundException(
         `Giao dịch thanh toán #${paymentId} không tồn tại.`,
       );
@@ -1508,6 +1637,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     await this.verifyCustomerOwnership(
       principal,
       payment.donGiaoDich?.khachHangId,
+      payment.donGiaoDich?.nhaXeId,
     );
 
     return {
@@ -2084,7 +2214,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     const expectedSig = createHmac('sha256', this.momoSecretKey)
       .update(raw)
       .digest('hex');
-    return body.signature === expectedSig;
+    return safeHexCompare(body.signature, expectedSig);
   }
 
   verifyVnpaySignature(queryOrBody: VnpayWebhookDto): boolean {
@@ -2115,7 +2245,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
       .update(Buffer.from(signData, 'utf-8'))
       .digest('hex');
 
-    return secureHash.toLowerCase() === expectedHash.toLowerCase();
+    return safeHexCompare(secureHash, expectedHash, true);
   }
 
   verifyZaloPayMac(body: ZaloPayWebhookDto): boolean {
@@ -2123,7 +2253,7 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
     const expectedMac = createHmac('sha256', this.zalopayKey2)
       .update(body.data)
       .digest('hex');
-    return body.mac === expectedMac;
+    return safeHexCompare(body.mac, expectedMac);
   }
 
   async handleMomoWebhook(body: MomoWebhookDto) {

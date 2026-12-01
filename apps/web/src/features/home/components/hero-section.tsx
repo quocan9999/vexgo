@@ -16,10 +16,15 @@ import {
 import { AlertModal } from '@/components/ui/alert-modal';
 import { LocationPicker } from '@/features/locations/components/location-picker';
 import type { LocationOption } from '@/features/locations/services/locations.api';
+import type { SearchEndpoint } from '../services/home-search-state';
 import { BookingGuideModal } from '@/features/booking/components/booking-guide-modal';
 import { ShipmentGuideModal } from '@/features/shipments/components/shipment-guide-modal';
 
 export interface HeroSectionProps {
+  fromEndpoint?: SearchEndpoint;
+  setFromEndpoint?: (endpoint: SearchEndpoint) => void;
+  toEndpoint?: SearchEndpoint;
+  setToEndpoint?: (endpoint: SearchEndpoint) => void;
   headingAs?: 'h1' | 'h2';
   activeSearchTab: 'BUY' | 'RENT';
   setActiveSearchTab: (tab: 'BUY' | 'RENT') => void;
@@ -62,10 +67,26 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   returnDate: controlledReturnDate,
   setReturnDate: setControlledReturnDate,
   onSearch,
+  fromEndpoint: controlledFromEndpoint,
+  setFromEndpoint: setControlledFromEndpoint,
+  toEndpoint: controlledToEndpoint,
+  setToEndpoint: setControlledToEndpoint,
 }) => {
   const HeadingTag = headingAs;
-  const [fromOption, setFromOption] = useState<LocationOption | null>(null);
-  const [toOption, setToOption] = useState<LocationOption | null>(null);
+  const [internalFromEndpoint, setInternalFromEndpoint] = useState<SearchEndpoint>({ label: selectedProvince });
+  const [internalToEndpoint, setInternalToEndpoint] = useState<SearchEndpoint>({ label: selectedDistrict });
+  const storedFromEndpoint = controlledFromEndpoint ?? internalFromEndpoint;
+  const storedToEndpoint = controlledToEndpoint ?? internalToEndpoint;
+  const fromEndpoint = storedFromEndpoint.label === selectedProvince ? storedFromEndpoint : { label: selectedProvince };
+  const toEndpoint = storedToEndpoint.label === selectedDistrict ? storedToEndpoint : { label: selectedDistrict };
+  const setFromEndpoint = setControlledFromEndpoint ?? setInternalFromEndpoint;
+  const setToEndpoint = setControlledToEndpoint ?? setInternalToEndpoint;
+  const fromLocationOption = (option: LocationOption | null): SearchEndpoint => ({
+    label: option?.value ?? '',
+    ...(option?.kind === 'station' && option.diemDonTraId
+      ? { stationId: option.diemDonTraId }
+      : option?.diaDiemId ? { locationId: option.diaDiemId } : {}),
+  });
   const [internalTripType, setInternalTripType] = useState<
     'one-way' | 'round-trip'
   >('one-way');
@@ -208,20 +229,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
       }
     }
 
-    const fromStationId =
-      fromOption?.kind === 'station' && fromOption.diemDonTraId
-        ? fromOption.diemDonTraId
-        : undefined;
-    const fromLocationId =
-      !fromStationId && fromOption?.diaDiemId
-        ? fromOption.diaDiemId
-        : undefined;
-    const toStationId =
-      toOption?.kind === 'station' && toOption.diemDonTraId
-        ? toOption.diemDonTraId
-        : undefined;
-    const toLocationId =
-      !toStationId && toOption?.diaDiemId ? toOption.diaDiemId : undefined;
+    const { stationId: fromStationId, locationId: fromLocationId } = fromEndpoint;
+    const { stationId: toStationId, locationId: toLocationId } = toEndpoint;
 
     if (onSearch) {
       onSearch({
@@ -271,9 +280,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
     const currentProvince = selectedProvince;
     setSelectedProvince(selectedDistrict);
     setSelectedDistrict(currentProvince);
-    const currentFromOption = fromOption;
-    setFromOption(toOption);
-    setToOption(currentFromOption);
+    setFromEndpoint(toEndpoint);
+    setToEndpoint(fromEndpoint);
   };
 
   return (
@@ -368,8 +376,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     <LocationPicker
                       id="hero-origin"
                       value={selectedProvince}
-                      onChange={setSelectedProvince}
-                      onSelectOption={setFromOption}
+                      onChange={(label) => { setSelectedProvince(label); setFromEndpoint({ label }); }}
+                      onSelectOption={(option) => setFromEndpoint(fromLocationOption(option))}
                       placeholder={t('originPlaceholder')}
                     />
                   </div>
@@ -397,8 +405,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     <LocationPicker
                       id="hero-destination"
                       value={selectedDistrict}
-                      onChange={setSelectedDistrict}
-                      onSelectOption={setToOption}
+                      onChange={(label) => { setSelectedDistrict(label); setToEndpoint({ label }); }}
+                      onSelectOption={(option) => setToEndpoint(fromLocationOption(option))}
                       placeholder={t('destinationPlaceholder')}
                     />
                   </div>
@@ -511,7 +519,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     id="hero-origin"
                     value={selectedProvince}
                     onChange={setSelectedProvince}
-                    onSelectOption={setFromOption}
+                    onSelectOption={(option) => setFromEndpoint(fromLocationOption(option))}
                     placeholder={t('senderPlaceholder')}
                   />
                 </div>
@@ -540,7 +548,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     id="hero-destination"
                     value={selectedDistrict}
                     onChange={setSelectedDistrict}
-                    onSelectOption={setToOption}
+                    onSelectOption={(option) => setToEndpoint(fromLocationOption(option))}
                     placeholder={t('receiverPlaceholder')}
                   />
                 </div>

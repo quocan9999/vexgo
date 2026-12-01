@@ -19,6 +19,7 @@ import {
   getTripEarliestDepartureTime,
   resolveBusinessTimeZone,
 } from '../common/time/business-date.js';
+import { BOOKING_PAYMENT_TTL_MS } from '../common/booking-payment-deadline.js';
 import type { AuthPrincipal } from '../auth/tokens/auth-principal.js';
 
 export interface ActiveHold {
@@ -117,22 +118,26 @@ export class SeatHoldsService implements OnModuleInit, OnModuleDestroy {
           .map((h) => h.giuChoId);
 
         const result = await this.prisma.$transaction(async (tx) => {
+          if (dangGiuIds.length > 0) {
+            await tx.giuCho.updateMany({
+              where: {
+                giuChoId: { in: dangGiuIds },
+                trangThai: 'DANG_GIU',
+              },
+              data: { trangThai: 'HET_HAN' },
+            });
+          }
           const seatResult = await tx.gheChuyenXe.updateMany({
             where: {
               giuChoId: { in: expiredIds },
               trangThai: 'DANG_GIU',
+              giuCho: { trangThai: 'HET_HAN' },
             },
             data: {
               trangThai: 'TRONG',
               giuChoId: null,
             },
           });
-          if (dangGiuIds.length > 0) {
-            await tx.giuCho.updateMany({
-              where: { giuChoId: { in: dangGiuIds } },
-              data: { trangThai: 'HET_HAN' },
-            });
-          }
           return seatResult.count;
         });
         releasedCount += result;
@@ -214,6 +219,9 @@ export class SeatHoldsService implements OnModuleInit, OnModuleDestroy {
     }
 
     const thirtyMinutesAgo = new Date(now.getTime() - 30 * 60 * 1000);
+    const paymentExpiryCutoff = new Date(
+      now.getTime() - BOOKING_PAYMENT_TTL_MS,
+    );
 
     const conditions: Prisma.DonGiaoDichWhereInput[] = [];
     if (phoneList.length > 0) {
@@ -230,14 +238,24 @@ export class SeatHoldsService implements OnModuleInit, OnModuleDestroy {
     if (typeof this.prisma.donGiaoDich?.count === 'function') {
       unpaidBookingsCount = await this.prisma.donGiaoDich.count({
         where: {
-          ...identityWhere,
-          ngayTao: { gte: thirtyMinutesAgo },
-          trangThai: { in: ['CHO_THANH_TOAN', 'DA_HUY'] },
-          thanhToans: {
-            none: {
-              trangThai: { in: ['THANH_CONG', 'DA_THANH_TOAN'] },
+          AND: [
+            identityWhere,
+            {
+              ngayTao: { gte: thirtyMinutesAgo },
+              OR: [
+                { trangThai: 'DA_HUY' },
+                {
+                  trangThai: 'CHO_THANH_TOAN',
+                  ngayTao: { lte: paymentExpiryCutoff },
+                },
+              ],
+              thanhToans: {
+                none: {
+                  trangThai: { in: ['THANH_CONG', 'DA_THANH_TOAN'] },
+                },
+              },
             },
-          },
+          ],
         },
       });
     }

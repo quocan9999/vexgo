@@ -397,6 +397,8 @@ export function SuperAdminLayout({
     session,
     'admin-account:read',
   );
+  const canReadCustomers = hasPlatformAdminPermission(session, 'customer:read');
+  const canReadReviews = hasPlatformAdminPermission(session, 'review:read');
   const accessibleOperationSections = ADMIN_OPERATION_SECTIONS.filter(
     (item) => {
       if (item.section === 'support-chat') {
@@ -597,14 +599,23 @@ export function SuperAdminLayout({
                           tooltipEnabled={sidebarTooltipEnabled}
                         />
                       )}
-                      <AdminSidebarLink
-                        active={activeSection === 'reviews'}
-                        href="/reviews"
-                        icon={<Star size={18} />}
-                        label={tNav('reviews')}
-                        onClick={closeMobileNavigation}
-                        tooltipEnabled={sidebarTooltipEnabled}
-                      />
+                      {canReadCustomers && (
+                        <AdminSidebarLink
+                          active={activeSection === 'customers'} href="/customers"
+                          icon={<UsersRound size={18} />} label={tNav('customers')}
+                          onClick={closeMobileNavigation} tooltipEnabled={sidebarTooltipEnabled}
+                        />
+                      )}
+                      {canReadReviews && (
+                        <AdminSidebarLink
+                          active={activeSection === 'reviews'}
+                          href="/reviews"
+                          icon={<Star size={18} />}
+                          label={tNav('reviews')}
+                          onClick={closeMobileNavigation}
+                          tooltipEnabled={sidebarTooltipEnabled}
+                        />
+                      )}
                       <AdminSidebarLink
                         active={activeSection === 'ai-knowledge'}
                         href="/ai-knowledge"

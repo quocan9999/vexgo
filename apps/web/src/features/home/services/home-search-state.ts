@@ -1,10 +1,18 @@
 export type HomeTripType = 'one-way' | 'round-trip';
 
+export interface SearchEndpoint {
+  label: string;
+  locationId?: number;
+  stationId?: number;
+}
+
 interface SearchParamsReader {
   get(name: string): string | null;
 }
 
 export interface HomeSearchState {
+  originEndpoint: SearchEndpoint;
+  destinationEndpoint: SearchEndpoint;
   selectedProvince: string;
   selectedDistrict: string;
   selectedPrice: string;
@@ -12,6 +20,19 @@ export interface HomeSearchState {
   returnDate: string;
   hasSearched: boolean;
   shouldScroll: boolean;
+}
+
+function positiveId(value: string | number | null | undefined): number | undefined {
+  if (value === null || value === undefined || !/^\d+$/.test(String(value))) return undefined;
+  const id = Number(value);
+  return Number.isSafeInteger(id) && id > 0 ? id : undefined;
+}
+
+export function deriveSearchEndpoint(params: SearchParamsReader, side: 'from' | 'to', label: string): SearchEndpoint {
+  if (!label) return { label };
+  const stationId = positiveId(params.get(`${side}StationId`));
+  const locationId = positiveId(params.get(`${side}LocationId`));
+  return { label, ...(stationId ? { stationId } : locationId ? { locationId } : {}) };
 }
 
 interface HomeSearchQueryInput {
@@ -34,15 +55,15 @@ export function buildHomeSearchQuery(input: HomeSearchQueryInput): string {
     date: input.departureDate,
   });
 
-  if (input.fromStationId) {
+  if (positiveId(input.fromStationId)) {
     query.set('fromStationId', String(input.fromStationId));
-  } else if (input.fromLocationId) {
+  } else if (positiveId(input.fromLocationId)) {
     query.set('fromLocationId', String(input.fromLocationId));
   }
 
-  if (input.toStationId) {
+  if (positiveId(input.toStationId)) {
     query.set('toStationId', String(input.toStationId));
-  } else if (input.toLocationId) {
+  } else if (positiveId(input.toLocationId)) {
     query.set('toLocationId', String(input.toLocationId));
   }
 
@@ -71,6 +92,8 @@ export function deriveHomeSearchState(
   );
 
   return {
+    originEndpoint: deriveSearchEndpoint(searchParams, 'from', selectedProvince),
+    destinationEndpoint: deriveSearchEndpoint(searchParams, 'to', selectedDistrict),
     selectedProvince,
     selectedDistrict,
     selectedPrice: departureDate || today,

@@ -7,8 +7,10 @@ import { Prisma } from '../generated/prisma/client.js';
 import {
   DEFAULT_LUGGAGE_RATES,
   resolveEffectiveLuggageRates,
+  type LuggageRates,
 } from '../bus-companies/dto/luggage-rates.dto.js';
 import { assertValidCargoDimensions } from './cargo-dimensions.validation.js';
+import { physicalTypeForTariff, resolveCargoTariffType } from './cargo-tariff.js';
 
 type CapacityGroup = 'XE_MAY' | 'HANG_CONG_KENH' | 'HANG_NHE';
 
@@ -24,6 +26,8 @@ export interface CargoPricingItemInput {
   quantity: number;
   weight: number | Prisma.Decimal;
   physicalType?: string;
+  vehicleModel?: string;
+  tariffType?: string | null;
   categoryName?: string;
   loaiHangHoaId?: number;
   length?: number;
@@ -33,6 +37,7 @@ export interface CargoPricingItemInput {
 }
 
 export interface CargoPricingInput {
+  pricingContext?: 'BOOKING_LUGGAGE' | 'CARGO_TARIFF';
   items: CargoPricingItemInput[];
   senderPointId?: number;
   receiverPointId?: number;
@@ -117,6 +122,43 @@ function getCapacityGroupHint(
     effectiveUnitWeight.lessThanOrEqualTo(40)
     ? 'HANG_CONG_KENH'
     : 'HANG_NHE';
+}
+
+function resolveItemFeeFromLuggageRates(
+  item: CargoPricingItemInput,
+  effectiveUnitWeight: Prisma.Decimal,
+  rates: LuggageRates,
+): Prisma.Decimal {
+  let unitFee: number;
+  if (item.tariffType === 'XE_DAP') {
+    unitFee = rates.bicycle ?? DEFAULT_LUGGAGE_RATES.bicycle;
+  } else if (item.tariffType?.startsWith('XE_MAY_')) {
+    if (item.tariffType === 'XE_MAY_LON') {
+      unitFee = rates.motorcycleBig ?? DEFAULT_LUGGAGE_RATES.motorcycleBig;
+    } else if (item.tariffType === 'XE_MAY_TAY_GA') {
+      unitFee =
+        rates.motorcycleScooter ?? DEFAULT_LUGGAGE_RATES.motorcycleScooter;
+    } else {
+      unitFee = rates.motorcycleWave ?? DEFAULT_LUGGAGE_RATES.motorcycleWave;
+    }
+  } else {
+    const unitKg = effectiveUnitWeight.toNumber();
+    const sMaxKg = rates.packageSMaxKg ?? DEFAULT_LUGGAGE_RATES.packageSMaxKg;
+    const mMaxKg = rates.packageMMaxKg ?? DEFAULT_LUGGAGE_RATES.packageMMaxKg;
+    const lMaxKg = rates.packageLMaxKg ?? DEFAULT_LUGGAGE_RATES.packageLMaxKg;
+
+    if (unitKg <= sMaxKg) {
+      unitFee = rates.packageS;
+    } else if (unitKg <= mMaxKg) {
+      unitFee = rates.packageM;
+    } else if (unitKg <= lMaxKg) {
+      unitFee = rates.packageL;
+    } else {
+      unitFee = rates.packageXL;
+    }
+  }
+
+  return new Prisma.Decimal(unitFee).times(item.quantity);
 }
 
 @Injectable()
@@ -231,7 +273,10 @@ export class CargoPricingService {
     let hasFragile = Boolean(input.isFragile);
     let hasValuable = Boolean(input.isValuable);
 
-    for (const item of input.items) {
+    for (const originalItem of input.items) {
+      const tariffType = resolveCargoTariffType(originalItem);
+      const item = { ...originalItem, tariffType,
+        physicalType: originalItem.physicalType ?? physicalTypeForTariff(tariffType) };
       if (item.serviceType === 'FRAGILE') {
         hasFragile = true;
       } else if (item.serviceType === 'VALUABLE') {
@@ -425,108 +470,122 @@ export class CargoPricingService {
       hasValuable ||= item.serviceType === 'VALUABLE';
     }
 
-    const activeRates = await tx.bangCuocGuiHang.findMany({
-      where: {
-        tuyenXeId: trip.tuyenXeId,
-        trangThai: 'HOAT_DONG',
-        tuNgay: { lte: trip.ngayKhoiHanh },
-        OR: [{ denNgay: null }, { denNgay: { gte: trip.ngayKhoiHanh } }],
-      },
-    });
+    const company =
+      trip.nhaXeId && tx.nhaXe?.findUnique
+        ? await tx.nhaXe.findUnique({
+            where: { nhaXeId: trip.nhaXeId },
+            select: { cauHinhHanhLy: true },
+          })
+        : null;
+    const hasCompanyLuggageConfig = Boolean(
+      company?.cauHinhHanhLy && String(company.cauHinhHanhLy).trim().length > 0,
+    );
+    const effectiveRates = resolveEffectiveLuggageRates(
+      company?.cauHinhHanhLy,
+      trip.tuyenXeId,
+    );
 
     const rates: CargoPricingResult['rates'] = [];
     let baseFee = new Prisma.Decimal(0);
-    for (const [loaiHangHoaId, totalWeight] of [
-      ...weightsByType.entries(),
-    ].sort(([a], [b]) => a - b)) {
-      const matches = activeRates.filter((rate) => {
-        const minimum = new Prisma.Decimal(rate.khoiLuongTu);
-        const maximum =
-          rate.khoiLuongDen === null
-            ? null
-            : new Prisma.Decimal(rate.khoiLuongDen);
-        return (
-          rate.loaiHangHoaId === loaiHangHoaId &&
-          minimum.lessThan(totalWeight) &&
-          (maximum === null || maximum.greaterThanOrEqualTo(totalWeight))
+
+    if (input.pricingContext === 'BOOKING_LUGGAGE' && hasCompanyLuggageConfig &&
+        resolvedItems.every(item => item.input.tariffType !== undefined)) {
+      for (const resolvedItem of resolvedItems) {
+        baseFee = baseFee.plus(
+          resolveItemFeeFromLuggageRates(
+            resolvedItem.input,
+            resolvedItem.effectiveUnitWeight,
+            effectiveRates,
+          ),
         );
+      }
+    } else {
+      const activeRates = await tx.bangCuocGuiHang.findMany({
+        where: {
+          tuyenXeId: trip.tuyenXeId,
+          trangThai: 'HOAT_DONG',
+          tuNgay: { lte: trip.ngayKhoiHanh },
+          OR: [{ denNgay: null }, { denNgay: { gte: trip.ngayKhoiHanh } }],
+        },
       });
-      let rate: (typeof activeRates)[number];
-      if (matches.length === 1) {
-        rate = matches[0];
-      } else if (matches.length > 1) {
-        const allSameFee = matches.every((m) =>
-          new Prisma.Decimal(m.mucCuoc).equals(matches[0].mucCuoc),
-        );
-        if (allSameFee) {
-          rate = [...matches].sort(
-            (a, b) => b.bangCuocGuiHangId - a.bangCuocGuiHangId,
-          )[0];
-        } else {
-          const sortedByDate = [...matches].sort((a, b) => {
-            const timeA = a.tuNgay ? new Date(a.tuNgay).getTime() : 0;
-            const timeB = b.tuNgay ? new Date(b.tuNgay).getTime() : 0;
-            return timeB - timeA;
-          });
-          const newestTime = sortedByDate[0].tuNgay
-            ? new Date(sortedByDate[0].tuNgay).getTime()
-            : 0;
-          const secondTime = sortedByDate[1].tuNgay
-            ? new Date(sortedByDate[1].tuNgay).getTime()
-            : 0;
-          if (newestTime > secondTime) {
-            rate = sortedByDate[0];
+
+      for (const [loaiHangHoaId, totalWeight] of [
+        ...weightsByType.entries(),
+      ].sort(([a], [b]) => a - b)) {
+        const matches = activeRates.filter((rate) => {
+          const minimum = new Prisma.Decimal(rate.khoiLuongTu);
+          const maximum =
+            rate.khoiLuongDen === null
+              ? null
+              : new Prisma.Decimal(rate.khoiLuongDen);
+          return (
+            rate.loaiHangHoaId === loaiHangHoaId &&
+            minimum.lessThan(totalWeight) &&
+            (maximum === null || maximum.greaterThanOrEqualTo(totalWeight))
+          );
+        });
+        let rate: (typeof activeRates)[number];
+        if (matches.length === 1) {
+          rate = matches[0];
+        } else if (matches.length > 1) {
+          const allSameFee = matches.every((m) =>
+            new Prisma.Decimal(m.mucCuoc).equals(matches[0].mucCuoc),
+          );
+          if (allSameFee) {
+            rate = [...matches].sort(
+              (a, b) => b.bangCuocGuiHangId - a.bangCuocGuiHangId,
+            )[0];
           } else {
-            return throwConflict(
-              'CARGO_RATE_AMBIGUOUS',
-              'Có nhiều mức cước phù hợp cho loại hàng và tổng khối lượng này.',
-            );
+            const sortedByDate = [...matches].sort((a, b) => {
+              const timeA = a.tuNgay ? new Date(a.tuNgay).getTime() : 0;
+              const timeB = b.tuNgay ? new Date(b.tuNgay).getTime() : 0;
+              return timeB - timeA;
+            });
+            const newestTime = sortedByDate[0].tuNgay
+              ? new Date(sortedByDate[0].tuNgay).getTime()
+              : 0;
+            const secondTime = sortedByDate[1].tuNgay
+              ? new Date(sortedByDate[1].tuNgay).getTime()
+              : 0;
+            if (newestTime > secondTime) {
+              rate = sortedByDate[0];
+            } else {
+              return throwConflict(
+                'CARGO_RATE_AMBIGUOUS',
+                'Có nhiều mức cước phù hợp cho loại hàng và tổng khối lượng này.',
+              );
+            }
           }
+        } else {
+          return throwConflict(
+            'CARGO_RATE_NOT_FOUND',
+            'Chưa có mức cước phù hợp cho loại hàng, tuyến xe và tổng khối lượng này.',
+          );
         }
-      } else {
-        return throwConflict(
-          'CARGO_RATE_NOT_FOUND',
-          'Chưa có mức cước phù hợp cho loại hàng, tuyến xe và tổng khối lượng này.',
-        );
-      }
-      const fee = new Prisma.Decimal(rate.mucCuoc);
-      if (
-        !fee.isFinite() ||
-        fee.isNegative() ||
-        !Number.isSafeInteger(fee.toNumber()) ||
-        !new Prisma.Decimal(fee.toNumber()).equals(fee)
-      ) {
-        return throwConflict(
-          'CARGO_RATE_INVALID',
-          'Mức cước cấu hình không hợp lệ.',
-        );
-      }
-      rates.push({
-        loaiHangHoaId,
-        bangCuocGuiHangId: rate.bangCuocGuiHangId,
-        totalWeight,
-        fee,
-      });
-      baseFee = baseFee.plus(fee);
-    }
-
-    let fragileSurcharge = DEFAULT_LUGGAGE_RATES.fragileSurcharge;
-    let valuableSurcharge = DEFAULT_LUGGAGE_RATES.valuableSurcharge;
-
-    if (trip.nhaXeId && (tx as any).nhaXe?.findUnique) {
-      const company = await (tx as any).nhaXe.findUnique({
-        where: { nhaXeId: trip.nhaXeId },
-        select: { cauHinhHanhLy: true },
-      });
-      if (company) {
-        const effectiveRates = resolveEffectiveLuggageRates(
-          company.cauHinhHanhLy,
-          trip.tuyenXeId,
-        );
-        fragileSurcharge = effectiveRates.fragileSurcharge;
-        valuableSurcharge = effectiveRates.valuableSurcharge;
+        const fee = new Prisma.Decimal(rate.mucCuoc);
+        if (
+          !fee.isFinite() ||
+          fee.isNegative() ||
+          !Number.isSafeInteger(fee.toNumber()) ||
+          !new Prisma.Decimal(fee.toNumber()).equals(fee)
+        ) {
+          return throwConflict(
+            'CARGO_RATE_INVALID',
+            'Mức cước cấu hình không hợp lệ.',
+          );
+        }
+        rates.push({
+          loaiHangHoaId,
+          bangCuocGuiHangId: rate.bangCuocGuiHangId,
+          totalWeight,
+          fee,
+        });
+        baseFee = baseFee.plus(fee);
       }
     }
+
+    const fragileSurcharge = effectiveRates.fragileSurcharge;
+    const valuableSurcharge = effectiveRates.valuableSurcharge;
 
     const serviceFee = (
       hasFragile ? new Prisma.Decimal(fragileSurcharge) : new Prisma.Decimal(0)
