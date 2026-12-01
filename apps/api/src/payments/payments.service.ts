@@ -1011,13 +1011,41 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         },
       });
 
-      const payableOrdersCount = matchingOrders.filter(
-        (ord) =>
-          !(ord.trangThai === 'DA_THANH_TOAN' && Number(ord.tongTien) === 0),
-      ).length;
+      const payableOrderBySubTxId = new Map<
+        string,
+        { donGiaoDichId: number; expectedAmount: number }
+      >();
+      matchingOrders.forEach((ord, idx) => {
+        const subAmount = Number(ord.tongTien);
+        if (ord.trangThai === 'DA_THANH_TOAN' && subAmount === 0) {
+          return;
+        }
+        payableOrderBySubTxId.set(`${transactionId}-${idx + 1}`, {
+          donGiaoDichId: ord.donGiaoDichId,
+          expectedAmount: subAmount,
+        });
+      });
+
+      for (const existingEvent of existingComboEvents) {
+        const expectedLeg = existingEvent.maGiaoDichSePay
+          ? payableOrderBySubTxId.get(existingEvent.maGiaoDichSePay)
+          : undefined;
+        if (
+          !expectedLeg ||
+          existingEvent.phuongThuc !== 'SEPAY' ||
+          existingEvent.loaiGiaoDich !== 'THANH_TOAN' ||
+          existingEvent.donGiaoDichId !== expectedLeg.donGiaoDichId ||
+          Number(existingEvent.soTien) !== expectedLeg.expectedAmount
+        ) {
+          throw new ConflictException({
+            error: 'SEPAY_TRANSACTION_ALREADY_PROCESSED',
+            message: 'Mã giao dịch SePay đã được liên kết với một đơn khác.',
+          });
+        }
+      }
 
       if (
-        existingComboEvents.length >= payableOrdersCount &&
+        existingComboEvents.length === payableOrderBySubTxId.size &&
         existingComboEvents.every(
           (e) => e.trangThai === 'THANH_CONG' || e.trangThai === 'CAN_DOI_SOAT',
         )
@@ -1025,6 +1053,9 @@ export class PaymentsService implements OnModuleInit, OnModuleDestroy {
         return {
           success: true,
           message: 'Webhook SePay đã được ghi nhận trước đó.',
+          ...(existingComboEvents.some((e) => e.trangThai === 'CAN_DOI_SOAT')
+            ? { requiresReconciliation: true }
+            : {}),
         };
       }
 
