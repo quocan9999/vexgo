@@ -161,6 +161,7 @@ describe('Customer Directory & Detail (/customers)', () => {
 
   afterEach(() => {
     cleanup();
+    vi.useRealTimers();
     pushMock.mockClear();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
@@ -256,6 +257,8 @@ describe('Customer Directory & Detail (/customers)', () => {
   });
 
   it('allows locking customer account with reason and date validation from detail workspace', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-01T00:00:00.000Z'));
     const { requests } = installApi();
     render(<CustomerWorkspace customerId={101} />);
 

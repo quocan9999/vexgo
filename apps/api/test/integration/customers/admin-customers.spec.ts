@@ -4,6 +4,7 @@ import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -112,6 +113,8 @@ describe('Admin Customers API (Feature 06.1)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
     testPrincipal = {
       taiKhoanId: 1,
       sessionId: 'admin-customer-session',
@@ -120,6 +123,10 @@ describe('Admin Customers API (Feature 06.1)', () => {
       nhanVienId: 10,
       nhaXeId: 1,
     };
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   describe('Authentication & Authorization', () => {

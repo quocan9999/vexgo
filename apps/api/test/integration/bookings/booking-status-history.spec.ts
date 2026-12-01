@@ -14,7 +14,6 @@ import { SeatHoldsService } from '../../../src/seat-holds/seat-holds.service.js'
 import { CargoCapacityService } from '../../../src/cargo-capacity/cargo-capacity.service.js';
 import { ShipmentPersistenceService } from '../../../src/shipments/shipment-persistence.service.js';
 import { PromotionsService } from '../../../src/promotions/promotions.service.js';
-import { lockPaymentOrder } from '../../../src/payments/payment-order-lock.js';
 import { ShipmentsService } from '../../../src/shipments/shipments.service.js';
 import { PaymentsService } from '../../../src/payments/payments.service.js';
 import { RefundProcessorService } from '../../../src/payments/refund-processor.service.js';
@@ -1362,7 +1361,61 @@ describe('Booking API & Ticket Status History Lifecycle with MySQL (Integration)
   const cancelRequest = (code: string, phone = customerPhone, rate = 0.1) => request(app.getHttpServer())
     .post('/api/v1/tickets/cancel').set('X-Forwarded-For', `192.0.2.${cancellationClient}`).send({ ticketCode: code, phoneNumber: phone, expectedCancelFeeRate: rate });
 
-  it.each((['MOI_TAO', 'DA_TIEP_NHAN', 'DANG_VAN_CHUYEN', 'DA_GIAO'] as const).flatMap(status =>
+  it.each([true, false].flatMap(free => [1, 2].map(seatCount => ({ free, seatCount }))))(
+    'cancels new attached cargo only after the final ticket, free=$free seats=$seatCount',
+    async ({ free, seatCount }) => {
+      const f = await guardedCargoFixture(free, seatCount);
+      const usage = await prisma.suDungKhuyenMai.findMany({ where: { phieuDatVeId: f.booking.bookingId } });
+      const enqueue = vi.spyOn(app.get(RefundProcessorService), 'enqueueRefund').mockImplementation(() => undefined);
+      const ticketPrice = free ? 0 : seatCount === 1 ? 120000 : 135000;
+      try {
+        for (const [index, ticket] of f.tickets.entries()) {
+          expect(Number(ticket.giaThucTe)).toBe(ticketPrice);
+          const lookup = await request(app.getHttpServer()).post('/api/v1/tickets/lookup')
+            .set('X-Forwarded-For', `192.0.2.${cancellationClient}`)
+            .send({ ticketCode: ticket.maVe, phoneNumber: customerPhone });
+          expect(lookup.status, JSON.stringify(lookup.body)).toBe(200);
+          expect(lookup.body.data.cancellation).toMatchObject({
+            eligible: true, cancelFeeRate: 0.1,
+            cancelFee: ticketPrice / 10, refundAmount: ticketPrice * 9 / 10,
+          });
+          const cancelled = await cancelRequest(ticket.maVe);
+          expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(201);
+          expect(cancelled.body.data).toMatchObject({
+            status: 'HUY', cancelFee: ticketPrice / 10, refundAmount: ticketPrice * 9 / 10,
+          });
+          const savedTicket = await prisma.ve.findUniqueOrThrow({
+            where: { veId: ticket.veId }, include: { gheChuyenXe: true, lichSuTrangThais: true },
+          });
+          expect(savedTicket.trangThai).toBe('HUY');
+          expect(savedTicket.gheChuyenXe.trangThai).toBe('TRONG');
+          expect(savedTicket.lichSuTrangThais.filter(history => history.trangThaiMoi === 'HUY'))
+            .toEqual([expect.objectContaining({ trangThaiCu: 'DA_THANH_TOAN', trangThaiMoi: 'HUY' })]);
+          const lastTicket = index === f.tickets.length - 1;
+          expect((await prisma.phieuGuiHang.findUniqueOrThrow({ where: { phieuGuiHangId: f.shipment.phieuGuiHangId } })).trangThai)
+            .toBe(lastTicket ? 'DA_HUY' : 'MOI_TAO');
+          expect((await prisma.phieuDatVe.findUniqueOrThrow({ where: { phieuDatVeId: f.booking.bookingId } })).trangThai)
+            .toBe(lastTicket ? 'DA_HUY' : 'DA_THANH_TOAN');
+          const refunds = await prisma.thanhToan.findMany({
+            where: { donGiaoDichId: f.booking.orderId, loaiGiaoDich: 'HOAN_TIEN' },
+          });
+          expect(refunds).toHaveLength(free ? 0 : index + 1);
+          if (!free) {
+            expect(refunds.filter(refund => refund.veId === ticket.veId)).toEqual([
+              expect.objectContaining({ soTien: expect.anything(), trangThai: 'DANG_XU_LY' }),
+            ]);
+            expect(Number(refunds.find(refund => refund.veId === ticket.veId)!.soTien)).toBe(ticketPrice * 9 / 10);
+          }
+        }
+        expect(enqueue).toHaveBeenCalledTimes(free ? 0 : seatCount);
+        expect(await prisma.suDungKhuyenMai.findMany({ where: { phieuDatVeId: f.booking.bookingId } })).toEqual(usage);
+        expect((await prisma.khuyenMai.findUniqueOrThrow({ where: { khuyenMaiId: f.promotion.khuyenMaiId } })).soLuotDaSuDung).toBe(1);
+        expect((await app.get(CargoCapacityService).getSnapshot(prisma, tripId))?.capacities.HANG_NHE.used).toBe(0);
+      } finally { enqueue.mockRestore(); }
+    },
+  );
+
+  it.each((['DA_TIEP_NHAN', 'DANG_VAN_CHUYEN', 'DA_GIAO'] as const).flatMap(status =>
     [true, false].flatMap(free => [1, 2].map(seatCount => ({ status, free, seatCount }))),
   ))('blocks cargo $status free=$free seats=$seatCount without any DB side effects', async ({ status, free, seatCount }) => {
     const f = await guardedCargoFixture(free, seatCount);
@@ -1442,26 +1495,57 @@ describe('Booking API & Ticket Status History Lifecycle with MySQL (Integration)
     let acquired!: () => void;
     const locked = new Promise<void>(resolve => { acquired = resolve; });
     const unblock = new Promise<void>(resolve => { release = resolve; });
-    const blocker = prisma.$transaction(async tx => {
-      expect(await lockPaymentOrder(tx, f.booking.orderId)).toBe(true);
-      acquired(); await unblock;
-    });
-    await locked;
-    let cancellationFinished = false;
-    const cancellation = cancelRequest(f.tickets[0].maVe).then(result => { cancellationFinished = true; return result; });
+    const transaction = prisma.$transaction.bind(prisma);
+    // Pause the actual writer only after its production SELECT ... FOR UPDATE
+    // succeeds. The test must fail if that writer stops acquiring the lock.
+    const barrier = vi.spyOn(prisma, '$transaction').mockImplementationOnce(((
+      callback: (tx: unknown) => Promise<unknown>, options: unknown,
+    ) => transaction(async tx => {
+      const query = tx.$queryRaw.bind(tx);
+      const observedQuery = (async (...args: Parameters<typeof query>) => {
+        const result = await query(...args);
+        const sql = Array.isArray(args[0]) ? args[0].join('?') : String(args[0]);
+        if (sql.includes('FROM DonGiaoDich') && sql.includes('FOR UPDATE') && args[1] === f.booking.orderId) {
+          acquired();
+          await unblock;
+        }
+        return result;
+      }) as typeof tx.$queryRaw;
+      const observedTx = new Proxy(tx, {
+        get(target, property, receiver) {
+          return property === '$queryRaw' ? observedQuery : Reflect.get(target, property, receiver);
+        },
+      });
+      return callback(observedTx);
+    }, options as never)) as typeof prisma.$transaction);
     const otherWriter = writer === 'payment'
       ? settleSePayOrder(f.booking.orderCode, f.booking.totalAmount)
       : app.get(ShipmentsService).updateStatus(f.shipment.phieuGuiHangId, { status: 'DA_TIEP_NHAN', note: 'G3B race' }, {
         ...customerPrincipal, roles: ['NHA_XE_ADMIN'], nhaXeId: busCompanyId, nhanVienId: 1,
       });
     try {
+      await Promise.race([
+        locked,
+        otherWriter.then(() => { throw new Error('Production writer completed without acquiring the shared order lock'); }),
+      ]);
+      barrier.mockRestore();
+      let cancellationFinished = false;
+      const cancellation = cancelRequest(f.tickets[0].maVe, customerPhone, writer === 'payment' ? 0 : 0.1)
+        .then(result => { cancellationFinished = true; return result; });
       await new Promise(resolve => setTimeout(resolve, 100));
       expect(cancellationFinished).toBe(false);
-    } finally { release(); }
-    await blocker;
-    const [cancelled] = await Promise.all([cancellation, otherWriter]);
-    expect(cancelled.status).toBe(409);
-    expect(cancelled.body.error).toBe('TICKET_CANCELLATION_ACTIVE_SHIPMENT');
+      release();
+      const [cancelled] = await Promise.all([cancellation, otherWriter]);
+      expect(cancelled.status).toBe(409);
+      expect(cancelled.body.error).toBe(writer === 'payment' ? 'CANCELLATION_QUOTE_EXPIRED' : 'TICKET_CANCELLATION_ACTIVE_SHIPMENT');
+      if (writer === 'payment') {
+        expect(cancelled.body.details).toMatchObject({ previousRate: 0, currentQuote: { cancelFeeRate: 0.1 } });
+      }
+    } finally {
+      release();
+      barrier.mockRestore();
+      await otherWriter;
+    }
     const [order] = await cancellationSnapshot(f.booking.orderId, f.promotion.khuyenMaiId);
     expect(order.trangThai).toBe('DA_THANH_TOAN');
     expect(order.phieuDatVe?.trangThai).toBe('DA_THANH_TOAN');

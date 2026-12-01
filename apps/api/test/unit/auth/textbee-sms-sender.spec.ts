@@ -32,9 +32,9 @@ describe('TextBeeSmsSender', () => {
 
   describe('Phone number normalization', () => {
     it('normalizes Vietnamese phone numbers to E.164 +84 format', async () => {
-      let capturedBody: { recipients: string[]; message: string } | null = null;
+      const capturedBodies: { recipients: string[]; message: string }[] = [];
       globalThis.fetch = vi.fn().mockImplementation(async (_url, options) => {
-        capturedBody = JSON.parse(options.body as string);
+        capturedBodies.push(JSON.parse(options.body as string));
         return {
           ok: true,
           status: 200,
@@ -49,16 +49,17 @@ describe('TextBeeSmsSender', () => {
       const sender = new TextBeeSmsSender(config);
 
       await sender.sendOtp({ soDienThoai: '0987654321', otp: '123456' });
-      expect(capturedBody?.recipients).toEqual(['+84987654321']);
+      expect(capturedBodies.at(-1)?.recipients).toEqual(['+84987654321']);
 
       await sender.sendOtp({ soDienThoai: '84987654321', otp: '123456' });
-      expect(capturedBody?.recipients).toEqual(['+84987654321']);
+      expect(capturedBodies.at(-1)?.recipients).toEqual(['+84987654321']);
 
       await sender.sendOtp({ soDienThoai: '+84987654321', otp: '123456' });
-      expect(capturedBody?.recipients).toEqual(['+84987654321']);
+      expect(capturedBodies.at(-1)?.recipients).toEqual(['+84987654321']);
 
       await sender.sendOtp({ soDienThoai: '098 765 4321', otp: '123456' });
-      expect(capturedBody?.recipients).toEqual(['+84987654321']);
+      expect(capturedBodies.at(-1)?.recipients).toEqual(['+84987654321']);
+      expect(capturedBodies).toHaveLength(4);
     });
   });
 
