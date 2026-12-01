@@ -311,6 +311,11 @@ describe('Payments Webhook & Status Security with MySQL (Integration)', () => {
   async function createMultiTicketPayment(customerId: number, ticketCount = 3, provider = 'MOMO') {
     const suffix = randomUUID().replaceAll('-', '').slice(0, 8).toUpperCase();
     const totalAmount = 100000 * ticketCount;
+    const departureDate = new Date();
+    departureDate.setUTCDate(departureDate.getUTCDate() + 3);
+    departureDate.setUTCHours(0, 0, 0, 0);
+    // 08:00 in the configured business timezone (Asia/Ho_Chi_Minh).
+    const departureAt = new Date(departureDate.getTime() + 60 * 60_000);
 
     const loaiXe = await prisma.loaiXe.create({
       data: { nhaXeId: busCompanyId, tenLoai: `Multi-Ticket Coach ${suffix}` },
@@ -353,7 +358,7 @@ describe('Payments Webhook & Status Security with MySQL (Integration)', () => {
     const chuyenXe = await prisma.chuyenXe.create({
       data: {
         maChuyenXe: `CX-${suffix}`,
-        ngayKhoiHanh: new Date('2026-12-01'),
+        ngayKhoiHanh: departureDate,
         gioKhoiHanh: new Date('1970-01-01T08:00:00Z'),
         sucChuaXeMay: 0,
         sucChuaHangCongKenh: 0,
@@ -444,6 +449,7 @@ describe('Payments Webhook & Status Security with MySQL (Integration)', () => {
       chuyenXeId: chuyenXe.chuyenXeId,
       gheChuyenXeIds,
       totalAmount,
+      departureAt,
       cleanup: async () => {
         await cleanupNotificationFixtures();
         await prisma.lichSuTrangThaiVe.deleteMany({ where: { veId: { in: veIds } } });
@@ -514,14 +520,15 @@ describe('Payments Webhook & Status Security with MySQL (Integration)', () => {
   it('lifecycle notices: reminder, cancellation and provider-confirmed refund persist once in MySQL', async () => {
     const f = await createMultiTicketPayment(customerAId, 1);
     const bookingId = f.phieuDatVe.phieuDatVeId;
-    const eventKeys = [`booking-paid:${bookingId}`, `ticket-cancelled:${f.veIds[0]}`, `departure-reminder:${f.veIds[0]}:${new Date('2026-12-01T01:00:00Z').getTime()}`];
+    const eventKeys = [`booking-paid:${bookingId}`, `ticket-cancelled:${f.veIds[0]}`, `departure-reminder:${f.veIds[0]}:${f.departureAt.getTime()}`];
     const device = await prisma.thietBiThongBao.create({ data: { tokenHash: randomUUID().replaceAll('-','').padEnd(64,'0'), token: 'abcdefghijklmnopqrstuv', khachHangId: customerAId, taiKhoanId: customerAPrincipal.taiKhoanId, sessionId: customerAPrincipal.sessionId } });
     const oldFetch = globalThis.fetch;
     try {
       await prisma.donGiaoDich.update({where:{donGiaoDichId:f.donGiaoDich.donGiaoDichId},data:{emailKhachHang:'qa@example.test'}});
       await app.get(PaymentsService).confirmPaymentSuccess({paymentId:f.thanhToan.thanhToanId,provider:'MOMO',amount:100000});
       const reminders = new DepartureRemindersService(prisma,new ConfigService({BUSINESS_TIME_ZONE:'Asia/Ho_Chi_Minh'}));
-      await reminders.tick(new Date('2026-12-01T00:00:00Z'));await reminders.tick(new Date('2026-12-01T00:01:00Z'));
+      await reminders.tick(new Date(f.departureAt.getTime() - 60 * 60_000));
+      await reminders.tick(new Date(f.departureAt.getTime() - 59 * 60_000));
       expect(await prisma.thongBao.count({where:{eventKey:eventKeys[2]}})).toBe(1);
       currentPrincipal = customerAPrincipal;
       const ticket = await request(app.getHttpServer()).get(`/api/v1/tickets/${f.veIds[0]}`).expect(200);

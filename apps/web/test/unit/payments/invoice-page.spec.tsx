@@ -201,7 +201,7 @@ describe('Customer invoice page', () => {
     expect(screen.getAllByText('Nhà xe kiểm thử').length).toBeGreaterThan(0);
     expect(screen.getAllByText(/FUTAGD0123456789ABCDEF0123456789ABCD/).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Nguyễn Minh Anh').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('125.000đ').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('125.000 đ').length).toBeGreaterThan(0);
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining(`/bookings/${bookingId}/detail`),
       expect.objectContaining({
@@ -227,7 +227,7 @@ describe('Customer invoice page', () => {
 
     expect(await screen.findByText('Mã khuyến mãi')).toBeTruthy();
     expect(screen.getByText('SAVE50')).toBeTruthy();
-    expect(screen.getByText('Giảm giá cho toàn đơn').parentElement?.textContent).toContain('25.000đ');
+    expect(screen.getByText('Giảm giá cho toàn đơn').parentElement?.textContent).toContain('25.000 đ');
     expect(screen.getByText(/chỉ áp dụng cho tiền vé/i)).toBeTruthy();
   });
 
@@ -374,6 +374,6 @@ describe('Customer invoice page', () => {
     expect(screen.getByText('Chặng 2: Lượt về')).toBeTruthy();
     expect(screen.getByText('TP.HCM - Đà Lạt')).toBeTruthy();
     expect(screen.getByText('Đà Lạt - TP.HCM')).toBeTruthy();
-    expect(screen.getByText('310.000đ')).toBeTruthy();
+    expect(screen.getByText('310.000 đ')).toBeTruthy();
   });
 });
