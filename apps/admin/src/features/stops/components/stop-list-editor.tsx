@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
 import { toast } from 'sonner';
 import { useTranslations } from 'next-intl';
 import {
@@ -27,6 +27,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import {
+  SearchableCombobox,
+  type SearchableOption,
+} from '@/components/ui/searchable-combobox';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/status-badge';
 import { getStations } from '@/features/stations/services/station-service';
@@ -97,22 +101,69 @@ export function StopListEditor({
   onSaved,
 }: StopListEditorProps) {
   const tStops = useTranslations('stops');
+  const tStopsRef = useRef(tStops);
   const tCommon = useTranslations('common');
   const [rows, setRows] = useState<EditableStopRow[]>([]);
   const [availableStations, setAvailableStations] = useState<Station[]>([]);
+  const [stationsLoading, setStationsLoading] = useState<boolean>(true);
   const [selectedStationToAdd, setSelectedStationToAdd] = useState<string>('');
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
 
   useEffect(() => {
-    getStations({ pageSize: 200 })
-      .then((res) => {
-        setAvailableStations(res.data.filter((s) => s.trangThai === 'HOAT_DONG'));
-      })
-      .catch(() => {
-        toast.error(tStops('errors.loadStationsFailed'));
-      });
+    tStopsRef.current = tStops;
   }, [tStops]);
+
+  const stationTypeLabels = useMemo<Record<Station['loaiDiem'], string>>(
+    () => ({
+      BEN_XE: tStops('typeTerminal'),
+      VAN_PHONG: tStops('typeOffice'),
+      TRUNG_CHUYEN: tStops('typeTransit'),
+      TRAM_NGHI: tStops('typeRest'),
+      DIEM_DON_TRA: tStops('typeEnRoute'),
+    }),
+    [tStops],
+  );
+
+  const roleLabels = useMemo<Record<StopPointRole, string>>(
+    () => ({
+      DON: tStops('rolePickup'),
+      TRA: tStops('roleDropoff'),
+      NGHI: tStops('roleRest'),
+    }),
+    [tStops],
+  );
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const firstPage = await getStations({ page: 1, pageSize: 100 });
+      const totalPages = Math.max(1, firstPage.meta?.totalPages ?? 1);
+      const restPages =
+        totalPages > 1
+          ? await Promise.all(
+              Array.from({ length: totalPages - 1 }, (_, i) =>
+                getStations({ page: i + 2, pageSize: 100 }),
+              ),
+            )
+          : [];
+      const allStations = [firstPage, ...restPages].flatMap((res) => res.data);
+      if (active) {
+        setAvailableStations(
+          allStations.filter((s) => s.trangThai === 'HOAT_DONG'),
+        );
+      }
+    })()
+      .catch(() => {
+        if (active) toast.error(tStopsRef.current('errors.loadStationsFailed'));
+      })
+      .finally(() => {
+        if (active) setStationsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     void Promise.resolve().then(() => setLoading(true));
@@ -135,7 +186,7 @@ export function StopListEditor({
           );
         })
         .catch((err) => {
-          toast.error(err instanceof Error ? err.message : tStops('errors.loadRouteStopsFailed'));
+          toast.error(err instanceof Error ? err.message : tStopsRef.current('errors.loadRouteStopsFailed'));
         })
         .finally(() => setLoading(false));
     } else {
@@ -158,11 +209,22 @@ export function StopListEditor({
           );
         })
         .catch((err) => {
-          toast.error(err instanceof Error ? err.message : tStops('errors.loadTripStopsFailed'));
+          toast.error(err instanceof Error ? err.message : tStopsRef.current('errors.loadTripStopsFailed'));
         })
         .finally(() => setLoading(false));
     }
-  }, [mode, targetId, tStops]);
+  }, [mode, targetId]);
+
+  const stationOptions = useMemo<SearchableOption[]>(() => {
+    return availableStations.map((s) => ({
+      id: String(s.diemDonTraId),
+      value: String(s.diemDonTraId),
+      label: s.tenDiem,
+      description: s.diaChi,
+      badge: stationTypeLabels[s.loaiDiem] ?? tStops('typeEnRoute'),
+      group: 'station',
+    }));
+  }, [availableStations, stationTypeLabels, tStops]);
 
   const enrichedRows = useMemo(() => {
     const stationMap = new Map<number, Station>(availableStations.map((s) => [s.diemDonTraId, s]));
@@ -201,13 +263,8 @@ export function StopListEditor({
       for (const r of enrichedRows) {
         const pair = `${r.diemDonTraId}-${r.loaiDiem}`;
         if (seen.has(pair)) {
-          const name = r.station?.tenDiem ?? `#${r.diemDonTraId}`;
-          const roleLabel =
-            r.loaiDiem === 'DON'
-              ? tStops('rolePickup')
-              : r.loaiDiem === 'TRA'
-                ? tStops('roleDropoff')
-                : tStops('roleRest');
+          const name = r.station?.tenDiem ?? tStops('unknownStation');
+          const roleLabel = roleLabels[r.loaiDiem];
           errors.push(tStops('errors.duplicateStop', { name, role: roleLabel }));
         }
         seen.add(pair);
@@ -245,7 +302,7 @@ export function StopListEditor({
       }
     }
     return errors;
-  }, [enrichedRows, tStops]);
+  }, [enrichedRows, roleLabels, tStops]);
 
   const handleAddStop = () => {
     if (!selectedStationToAdd) return;
@@ -403,35 +460,16 @@ export function StopListEditor({
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center bg-muted/30 p-3 rounded-[var(--admin-radius-panel)] border border-border">
             <div className="flex-1">
-              <Select
+              <SearchableCombobox
+                id="stop-list-add-station"
                 value={selectedStationToAdd}
-                onValueChange={(val) => setSelectedStationToAdd(val ?? '')}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder={tStops('addStopSelectPlaceholder')} />
-                </SelectTrigger>
-                <SelectContent className="max-h-72">
-                  {availableStations.map((s) => (
-                    <SelectItem key={s.diemDonTraId} value={String(s.diemDonTraId)}>
-                      <div className="flex items-center gap-2">
-                        <span className="font-medium">{s.tenDiem}</span>
-                        <span className="font-mono text-xs text-muted-foreground">({s.maDiem})</span>
-                        <Badge variant="secondary" className="text-[10px]">
-                          {s.loaiDiem === 'BEN_XE'
-                            ? tStops('typeTerminal')
-                            : s.loaiDiem === 'VAN_PHONG'
-                              ? tStops('typeOffice')
-                              : s.loaiDiem === 'TRUNG_CHUYEN'
-                                ? tStops('typeTransit')
-                                : s.loaiDiem === 'TRAM_NGHI'
-                                  ? tStops('typeRest')
-                                  : tStops('typeEnRoute')}
-                        </Badge>
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                options={stationOptions}
+                onChange={setSelectedStationToAdd}
+                loading={stationsLoading}
+                disabled={saving}
+                allowCustom={false}
+                placeholder={tStops('addStopSelectPlaceholder')}
+              />
             </div>
             <Button
               type="button"
@@ -484,10 +522,7 @@ export function StopListEditor({
                           {index + 1}
                         </span>
                         <span className="font-semibold text-[13px] truncate">
-                          {station?.tenDiem ?? `#${row.diemDonTraId}`}
-                        </span>
-                        <span className="font-mono text-xs text-muted-foreground shrink-0">
-                          ({station?.maDiem ?? '—'})
+                          {station?.tenDiem ?? tStops('unknownStation')}
                         </span>
                         {station?.loaiDiem === 'TRUNG_CHUYEN' && (
                           <Badge variant="secondary" className="text-[10px]">
@@ -553,7 +588,7 @@ export function StopListEditor({
                           disabled={isStationRestStop || hasTickets}
                         >
                           <SelectTrigger className="h-8 text-xs">
-                            <SelectValue />
+                            <SelectValue>{roleLabels[row.loaiDiem]}</SelectValue>
                           </SelectTrigger>
                           <SelectContent>
                             <SelectItem value="DON">{tStops('rolePickup')}</SelectItem>

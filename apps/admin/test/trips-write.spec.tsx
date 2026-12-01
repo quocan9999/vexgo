@@ -551,7 +551,7 @@ describe('Trip write service API contracts', () => {
 
     const options = await getTripRouteOptions();
     expect(options).toEqual([
-      { id: 1, label: 'FUTA-TX-0001 — TP.HCM → Đà Lạt' },
+      { id: 1, label: 'TP.HCM → Đà Lạt' },
     ]);
   });
 
@@ -639,8 +639,8 @@ describe('Trip write service API contracts', () => {
     const options = await getTripRouteOptions();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(options).toEqual([
-      { id: 1, label: 'TX-01 — TP.HCM → Đà Lạt' },
-      { id: 2, label: 'TX-02 — TP.HCM → Cần Thơ' },
+      { id: 1, label: 'TP.HCM → Đà Lạt' },
+      { id: 2, label: 'TP.HCM → Cần Thơ' },
     ]);
   });
 
