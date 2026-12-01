@@ -417,11 +417,16 @@ describe('Customer VietQR payment page', () => {
     await flushPromises();
 
     expect(screen.getByText('Tổng tiền vé sau ưu đãi').parentElement?.textContent).toContain('125.000đ');
-    expect(screen.getByText('Cước hàng').parentElement?.textContent).toContain('32.000đ');
+    const cargoLabels = screen.getAllByText('Cước hàng');
+    expect(cargoLabels.length).toBe(2);
+    expect(
+      cargoLabels.every((label) =>
+        label.parentElement?.textContent?.includes('32.000đ'),
+      ),
+    ).toBe(true);
     expect(screen.getAllByText('Tổng thanh toán').some((label) =>
       label.parentElement?.textContent?.includes('157.000đ'),
     )).toBe(true);
-    expect(screen.getByText('Cước hàng theo đơn').parentElement?.textContent).toContain('32.000đ');
     expect(screen.queryByText('Miễn phí')).toBeNull();
     expect(screen.queryByText(/250\.000đ|100\.000đ|30\.000đ/)).toBeNull();
 
@@ -440,7 +445,13 @@ describe('Customer VietQR payment page', () => {
     render(<PaymentPage />);
     await flushPromises();
 
-    expect(screen.getByText('Cước hàng').parentElement?.textContent).toContain('Miễn phí');
+    const cargoLabels = screen.getAllByText('Cước hàng');
+    expect(cargoLabels.length).toBeGreaterThan(0);
+    expect(
+      cargoLabels.every((label) =>
+        label.parentElement?.textContent?.includes('Miễn phí'),
+      ),
+    ).toBe(true);
     expect(screen.queryByText(/250\.000đ|100\.000đ|30\.000đ/)).toBeNull();
   });
 
@@ -458,7 +469,13 @@ describe('Customer VietQR payment page', () => {
     render(<PaymentPage />);
     await flushPromises();
 
-    expect(screen.getByText('Cước hàng').parentElement?.textContent).toContain('32.000đ');
+    const cargoLabels = screen.getAllByText('Cước hàng');
+    expect(cargoLabels.length).toBeGreaterThan(0);
+    expect(
+      cargoLabels.every((label) =>
+        label.parentElement?.textContent?.includes('32.000đ'),
+      ),
+    ).toBe(true);
   });
 
   it('does not treat a missing backend cargo fee as free even when the payment total is verified', async () => {
@@ -473,9 +490,13 @@ describe('Customer VietQR payment page', () => {
     render(<PaymentPage />);
     await flushPromises();
 
-    expect(screen.getByText('Cước hàng').parentElement?.textContent).toContain(
-      'Chưa có dữ liệu cước từ máy chủ',
-    );
+    const cargoLabels = screen.getAllByText('Cước hàng');
+    expect(cargoLabels.length).toBeGreaterThan(0);
+    expect(
+      cargoLabels.every((label) =>
+        label.parentElement?.textContent?.includes('Chưa có dữ liệu cước từ máy chủ'),
+      ),
+    ).toBe(true);
     expect(screen.getByText('Tổng tiền vé sau ưu đãi').parentElement?.textContent).toContain(
       'Chưa có dữ liệu từ máy chủ',
     );
@@ -522,7 +543,13 @@ describe('Customer VietQR payment page', () => {
     expect(screen.getByText('Mã khuyến mãi').parentElement?.textContent).toContain('SAVE50');
     expect(screen.getByText('Giảm giá').parentElement?.textContent).toContain('50.000đ');
     expect(screen.getByText('Tổng tiền vé sau ưu đãi').parentElement?.textContent).toContain('250.000đ');
-    expect(screen.getByText('Cước hàng').parentElement?.textContent).toContain('30.000đ');
+    const cargoLabels = screen.getAllByText('Cước hàng');
+    expect(cargoLabels.length).toBeGreaterThan(0);
+    expect(
+      cargoLabels.every((label) =>
+        label.parentElement?.textContent?.includes('30.000đ'),
+      ),
+    ).toBe(true);
     expect(screen.getByRole('img', { name: 'Mã QR thanh toán VietQR' }).getAttribute('src')).toContain('amount=280000');
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Chi tiết' })[0]);
