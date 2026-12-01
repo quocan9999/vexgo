@@ -23,7 +23,7 @@ export type DateRangeValue = {
 };
 
 /**
- * So sánh 2 khoảng ngày đã chuẩn hóa để tránh kích hoạt fetch/loading lại khi giá trị không đổi.
+ * Compare two normalized date ranges to avoid redundant fetches/loading states when unchanged.
  */
 export function isSameDateRange(
   a?: Partial<DateRangeValue> | null,

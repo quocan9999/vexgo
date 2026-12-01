@@ -1329,6 +1329,220 @@ describe('ShipmentsService', () => {
       expect(txMock.phieuGuiHang.update).toHaveBeenCalled();
     });
 
+    it('updates DonGiaoDich.tongTien and pending ThanhToan.soTien on partial cancel of unpaid standalone shipment', async () => {
+      prismaMock.phieuGuiHang.findFirst.mockResolvedValue({
+        phieuGuiHangId: 53,
+        donGiaoDichId: 203,
+        soDienThoaiNguoiNhan: '0907654321',
+        donGiaoDich: {
+          soDienThoaiKhachHang: '0901234567',
+        },
+      });
+
+      const txMock = {
+        $queryRaw: vi.fn().mockResolvedValue([{ donGiaoDichId: 203 }]),
+        phieuGuiHang: {
+          findUnique: vi.fn().mockResolvedValue({
+            phieuGuiHangId: 53,
+            maVanDon: 'FUTA-VD-053',
+            trangThai: 'MOI_TAO',
+            diemGuiId: 1,
+            diemNhanId: 2,
+            tuyenXeId: 1,
+            cuocChinh: new Prisma.Decimal(200000),
+            phiDichVu: new Prisma.Decimal(0),
+            soTienGiam: new Prisma.Decimal(0),
+            tongPhi: new Prisma.Decimal(200000),
+            chuyenXe: null,
+            hangHoas: [
+              {
+                hangHoaId: 101,
+                tenHang: 'Kiện 1',
+                soLuong: 1,
+                khoiLuong: new Prisma.Decimal(5),
+                loaiHangHoaId: 1,
+              },
+              {
+                hangHoaId: 102,
+                tenHang: 'Kiện 2',
+                soLuong: 1,
+                khoiLuong: new Prisma.Decimal(5),
+                loaiHangHoaId: 1,
+              },
+            ],
+            donGiaoDich: {
+              donGiaoDichId: 203,
+              nhaXeId: 1,
+              trangThai: 'CHO_THANH_TOAN',
+              phieuDatVe: null,
+              thanhToans: [{ loaiGiaoDich: 'THANH_TOAN', trangThai: 'CHO_THANH_TOAN' }],
+            },
+          }),
+          update: vi.fn().mockResolvedValue({ phieuGuiHangId: 53 }),
+        },
+        donGiaoDich: {
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        },
+        thanhToan: {
+          updateMany: vi.fn().mockResolvedValue({ count: 1 }),
+        },
+        hinhAnhHangHoa: {
+          deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
+        },
+        hangHoa: {
+          deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
+        },
+        lichSuTrangThaiPhieuGuiHang: {
+          create: vi.fn().mockResolvedValue({ lichSuTrangThaiId: 1 }),
+        },
+      };
+      prismaMock.$transaction.mockImplementation(async (cb: any) => cb(txMock));
+
+      const result = await service.cancelCustomerShipment({
+        waybillCode: 'FUTA-VD-053',
+        phoneNumber: '0901234567',
+        itemIds: [101],
+      });
+
+      expect(result).toMatchObject({
+        waybillCode: 'FUTA-VD-053',
+        status: 'MOI_TAO',
+        newTotalFee: 100000,
+      });
+      expect(txMock.donGiaoDich.updateMany).toHaveBeenCalledWith({
+        where: { donGiaoDichId: 203, trangThai: 'CHO_THANH_TOAN' },
+        data: { tongTien: new Prisma.Decimal(100000) },
+      });
+      expect(txMock.thanhToan.updateMany).toHaveBeenCalledWith({
+        where: {
+          donGiaoDichId: 203,
+          loaiGiaoDich: { not: 'HOAN_TIEN' },
+          trangThai: { in: ['DANG_XU_LY', 'CHO_THANH_TOAN'] },
+        },
+        data: { soTien: new Prisma.Decimal(100000) },
+      });
+    });
+
+    it('blocks partial item cancellation on standalone shipments that are already DA_THANH_TOAN', async () => {
+      prismaMock.phieuGuiHang.findFirst.mockResolvedValue({
+        phieuGuiHangId: 54,
+        donGiaoDichId: 204,
+        soDienThoaiNguoiNhan: '0907654321',
+        donGiaoDich: {
+          soDienThoaiKhachHang: '0901234567',
+        },
+      });
+
+      const txMock = {
+        $queryRaw: vi.fn().mockResolvedValue([{ donGiaoDichId: 204 }]),
+        phieuGuiHang: {
+          findUnique: vi.fn().mockResolvedValue({
+            phieuGuiHangId: 54,
+            maVanDon: 'FUTA-VD-054',
+            trangThai: 'MOI_TAO',
+            diemGuiId: 1,
+            diemNhanId: 2,
+            tuyenXeId: 1,
+            cuocChinh: new Prisma.Decimal(200000),
+            phiDichVu: new Prisma.Decimal(0),
+            soTienGiam: new Prisma.Decimal(0),
+            tongPhi: new Prisma.Decimal(200000),
+            chuyenXe: null,
+            hangHoas: [
+              { hangHoaId: 101, tenHang: 'Kiện 1', soLuong: 1, khoiLuong: new Prisma.Decimal(5), loaiHangHoaId: 1 },
+              { hangHoaId: 102, tenHang: 'Kiện 2', soLuong: 1, khoiLuong: new Prisma.Decimal(5), loaiHangHoaId: 1 },
+            ],
+            donGiaoDich: {
+              donGiaoDichId: 204,
+              nhaXeId: 1,
+              trangThai: 'DA_THANH_TOAN',
+              phieuDatVe: null,
+              thanhToans: [{ loaiGiaoDich: 'THANH_TOAN', trangThai: 'THANH_CONG' }],
+            },
+          }),
+        },
+        hangHoa: { deleteMany: vi.fn() },
+      };
+      prismaMock.$transaction.mockImplementation(async (cb: any) => cb(txMock));
+
+      await expect(
+        service.cancelCustomerShipment({
+          waybillCode: 'FUTA-VD-054',
+          phoneNumber: '0901234567',
+          itemIds: [101],
+        }),
+      ).rejects.toMatchObject({
+        response: { error: 'PAID_SHIPMENT_PARTIAL_CANCEL_NOT_ALLOWED' },
+      });
+      expect(txMock.hangHoa.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('preserves shipment.phiDichVu when recalculating remaining accompanied luggage items', async () => {
+      prismaMock.phieuGuiHang.findFirst.mockResolvedValue({
+        phieuGuiHangId: 55,
+        donGiaoDichId: 205,
+        soDienThoaiNguoiNhan: '0907654321',
+        donGiaoDich: {
+          soDienThoaiKhachHang: '0901234567',
+        },
+      });
+
+      const txMock = {
+        $queryRaw: vi.fn().mockResolvedValue([{ donGiaoDichId: 205 }]),
+        phieuGuiHang: {
+          findUnique: vi.fn().mockResolvedValue({
+            phieuGuiHangId: 55,
+            maVanDon: 'FUTA-VD-055',
+            trangThai: 'MOI_TAO',
+            diemGuiId: 1,
+            diemNhanId: 2,
+            tuyenXeId: 1,
+            cuocChinh: new Prisma.Decimal(200000),
+            phiDichVu: new Prisma.Decimal(20000),
+            soTienGiam: new Prisma.Decimal(0),
+            tongPhi: new Prisma.Decimal(220000),
+            chuyenXe: null,
+            hangHoas: [
+              { hangHoaId: 101, tenHang: 'Kiện 1', soLuong: 1, khoiLuong: new Prisma.Decimal(5), loaiHangHoaId: 1 },
+              { hangHoaId: 102, tenHang: 'Kiện 2', soLuong: 1, khoiLuong: new Prisma.Decimal(5), loaiHangHoaId: 1 },
+            ],
+            donGiaoDich: {
+              donGiaoDichId: 205,
+              nhaXeId: 1,
+              trangThai: 'DA_THANH_TOAN',
+              phieuDatVe: { phieuDatVeId: 10 },
+              thanhToans: [{ loaiGiaoDich: 'THANH_TOAN', trangThai: 'THANH_CONG' }],
+            },
+          }),
+          update: vi.fn().mockResolvedValue({ phieuGuiHangId: 55 }),
+        },
+        hinhAnhHangHoa: { deleteMany: vi.fn().mockResolvedValue({ count: 0 }) },
+        hangHoa: { deleteMany: vi.fn().mockResolvedValue({ count: 1 }) },
+        lichSuTrangThaiPhieuGuiHang: { create: vi.fn().mockResolvedValue({ lichSuTrangThaiId: 1 }) },
+      };
+      prismaMock.$transaction.mockImplementation(async (cb: any) => cb(txMock));
+
+      const result = await service.cancelCustomerShipment({
+        waybillCode: 'FUTA-VD-055',
+        phoneNumber: '0901234567',
+        itemIds: [101],
+      });
+
+      expect(result).toMatchObject({
+        waybillCode: 'FUTA-VD-055',
+        newTotalFee: 120000,
+      });
+      expect(txMock.phieuGuiHang.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            cuocChinh: new Prisma.Decimal(100000),
+            phiDichVu: new Prisma.Decimal(20000),
+            tongPhi: new Prisma.Decimal(120000),
+          }),
+        }),
+      );
+    });
+
     it('cancels all selected cargo in the locked ticket order without cancelling the ticket order', async () => {
       const txMock = {
         phieuGuiHang: {

@@ -1240,14 +1240,21 @@ export default function InvoicePage({ params }: { params: Promise<{ id: string }
   );
   const currentQrSrc = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${currentQrData}`;
 
-  const totalCargoQty = (invoice.cargoItems || []).reduce(
-    (sum, item) => sum + (item.quantity || 1),
-    0,
-  );
-  const totalCargoWeight = (invoice.cargoItems || []).reduce(
-    (sum, item) => sum + (Number(item.weight) || 0),
-    0,
-  );
+  const totalCargoQty = (invoice.cargoItems || []).reduce((sum, item) => {
+    const qty = Number(item.quantity);
+    return sum + (Number.isFinite(qty) && qty > 0 ? qty : 1);
+  }, 0);
+  const totalCargoWeight =
+    Math.round(
+      (invoice.cargoItems || []).reduce((sum, item) => {
+        const qty = Number(item.quantity);
+        const validQty = Number.isFinite(qty) && qty > 0 ? qty : 1;
+        const unitWeight = Number(item.weight);
+        const validWeight =
+          Number.isFinite(unitWeight) && unitWeight > 0 ? unitWeight : 0;
+        return sum + validWeight * validQty;
+      }, 0) * 100,
+    ) / 100;
 
   return (
     <div className="vexgo-eticket">

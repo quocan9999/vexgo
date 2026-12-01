@@ -9,6 +9,7 @@ import {
   ParseUUIDPipe,
   Post,
   Query,
+  UseGuards,
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -17,9 +18,9 @@ import {
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { Public, OptionalAuth } from '../auth/decorators/public.decorator.js';
 import { RequireRoles } from '../auth/decorators/require-roles.decorator.js';
-import { TENANT_PRINCIPAL_ROLES } from '../auth/principal-scope.js';
 import {
   CurrentPrincipal,
   OptionalPrincipal,
@@ -37,6 +38,8 @@ export class AiChatbotController {
 
   @Post('messages')
   @OptionalAuth()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Gửi tin nhắn tới Trợ lý ảo VexGo AI',
@@ -182,7 +185,7 @@ export class AiChatbotController {
 
   @Post('admin/test-chat')
   @ApiBearerAuth('JWT-auth')
-  @RequireRoles('SUPER_ADMIN', ...TENANT_PRINCIPAL_ROLES)
+  @RequireRoles('SUPER_ADMIN', 'NHA_XE_ADMIN')
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary: 'Kiểm thử Trợ lý ảo AI & RAG Debugger dành cho Quản trị viên',

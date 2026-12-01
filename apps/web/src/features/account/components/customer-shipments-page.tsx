@@ -112,8 +112,6 @@ function formatShipmentStatusLabel(status: string, t: (key: string) => string) {
       return t('statusReceived');
     case 'DANG_VAN_CHUYEN':
       return t('statusInTransit');
-    case 'DA_DEN_DIEM_NHAN':
-      return t('statusArrived');
     case 'DA_GIAO':
       return t('statusDelivered');
     case 'DA_HUY':
@@ -138,7 +136,7 @@ function renderShipmentStatusBadge(status: string, t: (key: string) => string) {
       </span>
     );
   }
-  if (status === 'DANG_VAN_CHUYEN' || status === 'DA_DEN_DIEM_NHAN') {
+  if (status === 'DANG_VAN_CHUYEN') {
     return (
       <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-sky-100 text-sky-700 whitespace-nowrap">
         {formatShipmentStatusLabel(status, t)}

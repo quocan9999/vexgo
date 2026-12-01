@@ -613,6 +613,20 @@ export class ReviewsService {
 
   // ================= ADMIN REVIEW MANAGEMENT =================
 
+  private isSuperAdmin(principal?: AuthPrincipal): boolean {
+    return Boolean(principal?.roles?.includes('SUPER_ADMIN'));
+  }
+
+  private resolveTenantScope(principal: AuthPrincipal): number {
+    if (!Number.isSafeInteger(principal.nhaXeId) || (principal.nhaXeId ?? 0) <= 0) {
+      throw new ForbiddenException({
+        error: 'TENANT_SCOPE_REQUIRED',
+        message: 'Tài khoản chưa được gán nhà xe hợp lệ.',
+      });
+    }
+    return principal.nhaXeId as number;
+  }
+
   async getAdminReviews(query: AdminReviewQueryDto, principal?: AuthPrincipal) {
     const page = Math.max(1, query.page ?? 1);
     const pageSize = Math.min(100, Math.max(1, query.pageSize ?? 10));
@@ -620,9 +634,16 @@ export class ReviewsService {
 
     const where: any = {};
 
-    // Phạm vi phân quyền: Nếu là tenant admin, chỉ được xem đánh giá của nhà xe mình
-    if (principal && principal.nhaXeId) {
-      where.chuyenXe = { nhaXeId: principal.nhaXeId };
+    // Phạm vi phân quyền: Super Admin xem toàn bộ hoặc lọc theo busCompanyId; tenant principal bị giới hạn theo nhaXeId
+    if (principal) {
+      if (this.isSuperAdmin(principal)) {
+        if (query.busCompanyId) {
+          where.chuyenXe = { nhaXeId: query.busCompanyId };
+        }
+      } else {
+        const nhaXeId = this.resolveTenantScope(principal);
+        where.chuyenXe = { nhaXeId };
+      }
     } else if (query.busCompanyId) {
       where.chuyenXe = { nhaXeId: query.busCompanyId };
     }
@@ -788,8 +809,15 @@ export class ReviewsService {
 
   async getAdminReviewStats(principal?: AuthPrincipal, busCompanyId?: number) {
     const where: any = {};
-    if (principal && principal.nhaXeId) {
-      where.chuyenXe = { nhaXeId: principal.nhaXeId };
+    if (principal) {
+      if (this.isSuperAdmin(principal)) {
+        if (busCompanyId) {
+          where.chuyenXe = { nhaXeId: busCompanyId };
+        }
+      } else {
+        const nhaXeId = this.resolveTenantScope(principal);
+        where.chuyenXe = { nhaXeId };
+      }
     } else if (busCompanyId) {
       where.chuyenXe = { nhaXeId: busCompanyId };
     }
@@ -861,16 +889,25 @@ export class ReviewsService {
     dto: AdminUpdateReviewStatusDto,
     principal?: AuthPrincipal,
   ) {
-    if (principal && principal.nhaXeId) {
-      throw new ForbiddenException(
-        'Chỉ quản trị viên hệ thống (Super Admin) mới có quyền kiểm duyệt ẩn hoặc hiển thị đánh giá.',
-      );
-    }
+    const tenantNhaXeId =
+      principal && !this.isSuperAdmin(principal)
+        ? this.resolveTenantScope(principal)
+        : null;
 
     const review = await this.prisma.phanHoi.findUnique({
       where: { phanHoiId: reviewId },
       include: { chuyenXe: true },
     });
+
+    if (!review) {
+      throw new NotFoundException('Đánh giá không tồn tại.');
+    }
+
+    if (tenantNhaXeId !== null && review.chuyenXe?.nhaXeId !== tenantNhaXeId) {
+      throw new ForbiddenException(
+        'Bạn không có quyền kiểm duyệt đánh giá của nhà xe khác.',
+      );
+    }
 
     const updated = await this.prisma.phanHoi.update({
       where: { phanHoiId: reviewId },
@@ -894,11 +931,15 @@ export class ReviewsService {
     dto: AdminReplyReviewDto,
     principal?: AuthPrincipal,
   ) {
-    if (!principal || !principal.nhaXeId) {
+    if (!principal) {
       throw new ForbiddenException(
-        'Chỉ quản trị viên nhà xe mới có quyền phản hồi đánh giá của hành khách.',
+        'Chỉ quản trị viên nhà xe hoặc quản trị viên hệ thống mới có quyền phản hồi đánh giá.',
       );
     }
+
+    const tenantNhaXeId = this.isSuperAdmin(principal)
+      ? null
+      : this.resolveTenantScope(principal);
 
     const review = await this.prisma.phanHoi.findUnique({
       where: { phanHoiId: reviewId },
@@ -917,11 +958,7 @@ export class ReviewsService {
       throw new NotFoundException('Đánh giá không tồn tại.');
     }
 
-    if (
-      principal &&
-      principal.nhaXeId &&
-      review.chuyenXe?.nhaXeId !== principal.nhaXeId
-    ) {
+    if (tenantNhaXeId !== null && review.chuyenXe?.nhaXeId !== tenantNhaXeId) {
       throw new ForbiddenException(
         'Bạn không có quyền phản hồi đánh giá của nhà xe khác.',
       );

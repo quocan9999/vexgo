@@ -311,6 +311,11 @@ describe('Payments Webhook & Status Security with MySQL (Integration)', () => {
   async function createMultiTicketPayment(customerId: number, ticketCount = 3, provider = 'MOMO') {
     const suffix = randomUUID().replaceAll('-', '').slice(0, 8).toUpperCase();
     const totalAmount = 100000 * ticketCount;
+    const departureDate = new Date();
+    departureDate.setUTCDate(departureDate.getUTCDate() + 3);
+    departureDate.setUTCHours(0, 0, 0, 0);
+    // 08:00 in the configured business timezone (Asia/Ho_Chi_Minh).
+    const departureAt = new Date(departureDate.getTime() + 60 * 60_000);
 
     const loaiXe = await prisma.loaiXe.create({
       data: { nhaXeId: busCompanyId, tenLoai: `Multi-Ticket Coach ${suffix}` },
@@ -353,7 +358,7 @@ describe('Payments Webhook & Status Security with MySQL (Integration)', () => {
     const chuyenXe = await prisma.chuyenXe.create({
       data: {
         maChuyenXe: `CX-${suffix}`,
-        ngayKhoiHanh: new Date('2026-12-01'),
+        ngayKhoiHanh: departureDate,
         gioKhoiHanh: new Date('1970-01-01T08:00:00Z'),
         sucChuaXeMay: 0,
         sucChuaHangCongKenh: 0,
@@ -444,6 +449,7 @@ describe('Payments Webhook & Status Security with MySQL (Integration)', () => {
       chuyenXeId: chuyenXe.chuyenXeId,
       gheChuyenXeIds,
       totalAmount,
+      departureAt,
       cleanup: async () => {
         await cleanupNotificationFixtures();
         await prisma.lichSuTrangThaiVe.deleteMany({ where: { veId: { in: veIds } } });
@@ -514,14 +520,15 @@ describe('Payments Webhook & Status Security with MySQL (Integration)', () => {
   it('lifecycle notices: reminder, cancellation and provider-confirmed refund persist once in MySQL', async () => {
     const f = await createMultiTicketPayment(customerAId, 1);
     const bookingId = f.phieuDatVe.phieuDatVeId;
-    const eventKeys = [`booking-paid:${bookingId}`, `ticket-cancelled:${f.veIds[0]}`, `departure-reminder:${f.veIds[0]}:${new Date('2026-12-01T01:00:00Z').getTime()}`];
+    const eventKeys = [`booking-paid:${bookingId}`, `ticket-cancelled:${f.veIds[0]}`, `departure-reminder:${f.veIds[0]}:${f.departureAt.getTime()}`];
     const device = await prisma.thietBiThongBao.create({ data: { tokenHash: randomUUID().replaceAll('-','').padEnd(64,'0'), token: 'abcdefghijklmnopqrstuv', khachHangId: customerAId, taiKhoanId: customerAPrincipal.taiKhoanId, sessionId: customerAPrincipal.sessionId } });
     const oldFetch = globalThis.fetch;
     try {
       await prisma.donGiaoDich.update({where:{donGiaoDichId:f.donGiaoDich.donGiaoDichId},data:{emailKhachHang:'qa@example.test'}});
       await app.get(PaymentsService).confirmPaymentSuccess({paymentId:f.thanhToan.thanhToanId,provider:'MOMO',amount:100000});
       const reminders = new DepartureRemindersService(prisma,new ConfigService({BUSINESS_TIME_ZONE:'Asia/Ho_Chi_Minh'}));
-      await reminders.tick(new Date('2026-12-01T00:00:00Z'));await reminders.tick(new Date('2026-12-01T00:01:00Z'));
+      await reminders.tick(new Date(f.departureAt.getTime() - 60 * 60_000));
+      await reminders.tick(new Date(f.departureAt.getTime() - 59 * 60_000));
       expect(await prisma.thongBao.count({where:{eventKey:eventKeys[2]}})).toBe(1);
       currentPrincipal = customerAPrincipal;
       const ticket = await request(app.getHttpServer()).get(`/api/v1/tickets/${f.veIds[0]}`).expect(200);
@@ -589,6 +596,50 @@ describe('Payments Webhook & Status Security with MySQL (Integration)', () => {
       await prisma.phienDangNhap.deleteMany({where:{taiKhoanId:{in:accounts}}});
       await prisma.taiKhoanVaiTro.deleteMany({where:{taiKhoanId:{in:accounts},vaiTroId:role.vaiTroId}});
       if(!roleBefore) await prisma.vaiTro.delete({where:{vaiTroId:role.vaiTroId}});
+    }
+  });
+
+  it('payment status authenticates real Bearer sessions and preserves ownership without guest credentials', async () => {
+    const securedPrisma = new PrismaService(new ConfigService({ DATABASE_URL: process.env.DATABASE_URL }));
+    const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(PrismaService).useValue(securedPrisma).compile();
+    const securedApp = module.createNestApplication();
+    configureApi(securedApp);
+    await securedApp.init();
+    const roleBefore = await prisma.vaiTro.findUnique({ where: { tenVaiTro: 'CUSTOMER' } });
+    const role = await prisma.vaiTro.upsert({ where: { tenVaiTro: 'CUSTOMER' }, create: { tenVaiTro: 'CUSTOMER' }, update: {} });
+    const accounts = [customerAPrincipal.taiKhoanId, customerBPrincipal.taiKhoanId];
+    try {
+      await prisma.taiKhoanVaiTro.createMany({
+        data: accounts.map(taiKhoanId => ({ taiKhoanId, vaiTroId: role.vaiTroId })), skipDuplicates: true,
+      });
+      const tokens = securedApp.get(TokenService);
+      const a = await prisma.$transaction(tx => tokens.createSession(tx, {
+        accountId: accounts[0], customerId: customerAId, fullName: 'QA A', phoneNumber: '+84950000002', roles: ['CUSTOMER'],
+      }));
+      const b = await prisma.$transaction(tx => tokens.createSession(tx, {
+        accountId: accounts[1], customerId: customerBId, fullName: 'QA B', phoneNumber: '+84950000003', roles: ['CUSTOMER'],
+      }));
+      const { thanhToan } = await createTestPayment(customerAId);
+      const before = await prisma.thanhToan.findUniqueOrThrow({ where: { thanhToanId: thanhToan.thanhToanId } });
+      const path = `/api/v1/payments/${thanhToan.thanhToanId}/status`;
+      const owner = await request(securedApp.getHttpServer()).get(path).set('Authorization', `Bearer ${a.accessToken}`);
+      expect(owner.status, JSON.stringify(owner.body)).toBe(200);
+      expect(owner.body.data).toMatchObject({ status: 'PENDING', amount: 200000 });
+      const other = await request(securedApp.getHttpServer()).get(path).set('Authorization', `Bearer ${b.accessToken}`);
+      expect(other.status).toBe(403);
+      expect(other.body.error).toBe('FORBIDDEN');
+      await request(securedApp.getHttpServer()).get(path).expect(401);
+      const invalid = await request(securedApp.getHttpServer()).get(path).set('Authorization', 'Bearer invalid-token');
+      expect(invalid.status).toBe(401);
+      expect(invalid.body.error).toBe('ACCESS_TOKEN_INVALID');
+      expect(await prisma.thanhToan.findUniqueOrThrow({ where: { thanhToanId: thanhToan.thanhToanId } })).toEqual(before);
+    } finally {
+      await securedApp.close();
+      await prisma.phienDangNhap.updateMany({ where: { taiKhoanId: { in: accounts } }, data: { tokenThayTheId: null } });
+      await prisma.phienDangNhap.deleteMany({ where: { taiKhoanId: { in: accounts } } });
+      await prisma.taiKhoanVaiTro.deleteMany({ where: { taiKhoanId: { in: accounts }, vaiTroId: role.vaiTroId } });
+      if (!roleBefore) await prisma.vaiTro.delete({ where: { vaiTroId: role.vaiTroId } });
     }
   });
 
@@ -3294,7 +3345,7 @@ describe('Payments Webhook & Status Security with MySQL (Integration)', () => {
       }
     });
 
-    it('authenticates, settles both legs of a round-trip combo order in one SePay transfer', async () => {
+    it.each([false, true])('authenticates, settles both legs of a round-trip combo and safely replays, interrupted=%s', async (interrupted) => {
       const suffix = randomUUID().slice(0, 8).toUpperCase();
       const comboCode = `RT-${suffix}`;
 
@@ -3374,7 +3425,7 @@ describe('Payments Webhook & Status Security with MySQL (Integration)', () => {
         code: comboCode,
         content: `VEXGO ${comboCode}`,
         accountNumber: sepayTestAccountNumber,
-        transactionDate: '2026-10-15 17:03:00',
+        transactionDate: formatSepayVietnamTime(new Date()),
         transferType: 'in',
       });
       const timestamp = String(Math.floor(Date.now() / 1000));
@@ -3383,13 +3434,35 @@ describe('Payments Webhook & Status Security with MySQL (Integration)', () => {
         .update(rawBody)
         .digest('hex')}`;
 
-      const res = await request(app.getHttpServer())
+      const postCombo = () => request(app.getHttpServer())
         .post('/api/v1/payments/sepay-webhook')
         .set('X-SePay-Timestamp', timestamp)
         .set('X-SePay-Signature', signature)
         .set('Content-Type', 'application/json')
         .send(rawBody);
 
+      if (interrupted) {
+        const payments = app.get(PaymentsService);
+        const confirm = payments.confirmPaymentSuccess.bind(payments);
+        let injected = false;
+        const failure = vi.spyOn(payments, 'confirmPaymentSuccess').mockImplementation(async params => {
+          if (!injected && params.paymentId === dgd2.thanhToans[0].thanhToanId) {
+            injected = true;
+            throw new Error('Injected second-leg settlement failure');
+          }
+          return confirm(params);
+        });
+        try {
+          expect((await postCombo()).status).toBe(500);
+          expect(injected).toBe(true);
+          const partial = await prisma.donGiaoDich.findMany({
+            where: { donGiaoDichId: { in: [dgd1.donGiaoDichId, dgd2.donGiaoDichId] } },
+            orderBy: { donGiaoDichId: 'asc' },
+          });
+          expect(partial.map(order => order.trangThai)).toEqual(['DA_THANH_TOAN', 'CHO_THANH_TOAN']);
+        } finally { failure.mockRestore(); }
+      }
+      const res = await postCombo();
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ success: true });
 
@@ -3417,16 +3490,22 @@ describe('Payments Webhook & Status Security with MySQL (Integration)', () => {
       expect(payment2?.maGiaoDichSePay).toBe(`${sepayTxId}-2`);
       expect(Number(payment2?.soTien)).toBe(200000);
 
+      const orderIds = [dgd1.donGiaoDichId, dgd2.donGiaoDichId];
+      const bookingIds = [dgd1.phieuDatVe!.phieuDatVeId, dgd2.phieuDatVe!.phieuDatVeId];
+      const snapshot = () => Promise.all([
+        prisma.thanhToan.findMany({ where: { donGiaoDichId: { in: orderIds } }, orderBy: { thanhToanId: 'asc' } }),
+        prisma.lichSuTrangThaiPhieuDatVe.findMany({ where: { phieuDatVeId: { in: bookingIds } }, orderBy: { lichSuTrangThaiPhieuDatVeId: 'asc' } }),
+      ]);
+      const settled = await snapshot();
+      expect(settled[0]).toHaveLength(2);
+      expect(settled[1].filter(history => history.trangThaiMoi === 'DA_THANH_TOAN')).toHaveLength(2);
+
       // Test replay / duplicate webhook idempotency
-      const replayRes = await request(app.getHttpServer())
-        .post('/api/v1/payments/sepay-webhook')
-        .set('X-SePay-Timestamp', timestamp)
-        .set('X-SePay-Signature', signature)
-        .set('Content-Type', 'application/json')
-        .send(rawBody);
+      const replayRes = await postCombo();
 
       expect(replayRes.status).toBe(200);
       expect(replayRes.body).toEqual({ success: true });
+      expect(await snapshot()).toEqual(settled);
     });
 
     it('rolls back payment and order updates when the booking state CAS fails', async () => {

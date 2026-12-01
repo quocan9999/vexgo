@@ -267,7 +267,7 @@ Chúc bạn có chuyến đi suôn sẻ!`,
 
     fireEvent.click(screen.getByTestId('ai-bot-floating-button'));
     expect(screen.getByText(enMessages.chat.aiBotTitle)).toBeTruthy();
-    expect(screen.getByText(enMessages.chat.botInitialGreeting)).toBeTruthy();
+    expect(screen.getByText(enMessages.chat.aiWelcomeMessage)).toBeTruthy();
     expect(screen.getByPlaceholderText(enMessages.chat.askQuestionPlaceholder)).toBeTruthy();
   });
 });

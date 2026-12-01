@@ -314,6 +314,57 @@ describe('Reviews API Integration with MySQL', () => {
     return don;
   }
 
+  it('enforces admin roles and read-only permissions before review mutations', async () => {
+    const review = await prisma.phanHoi.create({ data: {
+      khachHangId: customerAId, chuyenXeId: departedTripId, mucDanhGia: 5,
+      noiDung: 'Đánh giá kiểm thử quyền', trangThai: 'HIEN_THI', thoiGian: new Date(),
+    } });
+    currentPrincipal = { ...customerAPrincipal, permissions: ['review:read', 'review:moderate'] };
+    const forged = await request(app.getHttpServer()).get('/api/v1/reviews/admin').expect(403);
+    expect(forged.body.error).toBe('ROLE_FORBIDDEN');
+    await request(app.getHttpServer()).patch(`/api/v1/reviews/admin/${review.phanHoiId}/status`).send({ status: 'DA_AN' }).expect(403);
+    currentPrincipal = {
+      ...customerAPrincipal, roles: ['NHAN_VIEN_CSKH'], permissions: ['review:read'],
+      nhaXeId: busCompanyId, nhanVienId: 1,
+    };
+    const list = await request(app.getHttpServer()).get('/api/v1/reviews/admin').expect(200);
+    expect(list.body.data.map((item: { id: number }) => item.id)).toEqual([review.phanHoiId]);
+    const denied = await request(app.getHttpServer()).patch(`/api/v1/reviews/admin/${review.phanHoiId}/status`).send({ status: 'DA_AN' }).expect(403);
+    expect(denied.body.error).toBe('PERMISSION_FORBIDDEN');
+    await request(app.getHttpServer()).patch(`/api/v1/reviews/admin/${review.phanHoiId}/reply`).send({ reply: 'Không được ghi' }).expect(403);
+    expect(await prisma.phanHoi.findUniqueOrThrow({ where: { phanHoiId: review.phanHoiId } })).toEqual(review);
+  });
+
+  it('isolates tenant moderation and permits authorized platform moderation', async () => {
+    const review = await prisma.phanHoi.create({ data: {
+      khachHangId: customerAId, chuyenXeId: departedTripId, mucDanhGia: 5,
+      noiDung: 'Đánh giá theo nhà xe', trangThai: 'HIEN_THI', thoiGian: new Date(),
+    } });
+    const otherCompany = await prisma.nhaXe.create({ data: {
+      maNhaXe: `NX-OTHER-${randomUUID().slice(0, 8)}`, tenNhaXe: 'Nhà xe đối chứng', trangThai: 'HOAT_DONG',
+    } });
+    const moderator: AuthPrincipal = {
+      ...customerAPrincipal, roles: ['NHA_XE_ADMIN'], permissions: ['review:read', 'review:moderate'],
+      nhaXeId: otherCompany.nhaXeId, nhanVienId: 1,
+    };
+    try {
+      currentPrincipal = moderator;
+      const isolated = await request(app.getHttpServer()).get(`/api/v1/reviews/admin?busCompanyId=${busCompanyId}`).expect(200);
+      expect(isolated.body.data).toEqual([]);
+      await request(app.getHttpServer()).patch(`/api/v1/reviews/admin/${review.phanHoiId}/status`).send({ status: 'DA_AN' }).expect(403);
+      await request(app.getHttpServer()).patch(`/api/v1/reviews/admin/${review.phanHoiId}/reply`).send({ reply: 'Phản hồi sai nhà xe' }).expect(403);
+      expect(await prisma.phanHoi.findUniqueOrThrow({ where: { phanHoiId: review.phanHoiId } })).toEqual(review);
+      currentPrincipal = { ...moderator, nhaXeId: busCompanyId };
+      await request(app.getHttpServer()).patch(`/api/v1/reviews/admin/${review.phanHoiId}/status`).send({ status: 'DA_AN' }).expect(200);
+      await request(app.getHttpServer()).patch(`/api/v1/reviews/admin/${review.phanHoiId}/reply`).send({ reply: 'Nhà xe đã tiếp nhận' }).expect(200);
+      currentPrincipal = { ...moderator, roles: ['SUPER_ADMIN'], nhaXeId: null, nhanVienId: null };
+      const global = await request(app.getHttpServer()).get(`/api/v1/reviews/admin?busCompanyId=${busCompanyId}`).expect(200);
+      expect(global.body.data[0]).toMatchObject({ id: review.phanHoiId, status: 'DA_AN', reply: { content: 'Nhà xe đã tiếp nhận' } });
+      await request(app.getHttpServer()).patch(`/api/v1/reviews/admin/${review.phanHoiId}/status`).send({ status: 'HIEN_THI' }).expect(200);
+      expect((await prisma.phanHoi.findUniqueOrThrow({ where: { phanHoiId: review.phanHoiId } })).trangThai).toBe('HIEN_THI');
+    } finally { await prisma.nhaXe.delete({ where: { nhaXeId: otherCompany.nhaXeId } }); }
+  });
+
   it('rejects review when customer has unpaid booking (CHO_THANH_TOAN) with 403 Forbidden', async () => {
     await createBookingWithTickets({
       customerId: customerAId,

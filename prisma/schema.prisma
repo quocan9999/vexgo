@@ -455,6 +455,8 @@ model DonGiaoDich {
   thanhToans           ThanhToan[]
 
   @@index([comboCode], map: "DonGiaoDich_comboCode_idx")
+  @@index([trangThai, ngayTao], map: "DonGiaoDich_trangThai_ngayTao_idx")
+  @@index([soDienThoaiKhachHang, ngayTao], map: "DonGiaoDich_soDienThoaiKhachHang_ngayTao_idx")
 }
 
 model PhieuDatVe {
@@ -474,6 +476,8 @@ model PhieuDatVe {
   ves                 Ve[]
   suDungKhuyenMai     SuDungKhuyenMai?
   lichSuTrangThais    LichSuTrangThaiPhieuDatVe[]
+
+  @@index([trangThai], map: "PhieuDatVe_trangThai_idx")
 }
 
 model Ve {
@@ -693,6 +697,7 @@ model LoaiHangHoa {
 model HangHoa {
   hangHoaId        Int              @id @default(autoincrement()) @db.Int
   tenHang          String           @db.VarChar(150)
+  phanLoaiCuoc     String?          @db.VarChar(30)
   soLuong          Int              @db.Int
   khoiLuong        Decimal          @db.Decimal(10, 2)
   chieuDai         Decimal?         @db.Decimal(10, 2)

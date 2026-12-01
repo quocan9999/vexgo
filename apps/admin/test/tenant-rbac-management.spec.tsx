@@ -420,9 +420,7 @@ describe('tenant RBAC management', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
     fireEvent.click(screen.getByRole('button', { name: 'Xác nhận lưu' }));
 
-    expect(await screen.findByRole('heading', {
-      name: 'Tài khoản chưa có chức năng quản trị khả dụng',
-    })).toBeTruthy();
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/ai-knowledge'));
     expect(screen.queryByRole('heading', { name: /(Phân quyền vai trò|Phân quyền nhà xe)/i })).toBeNull();
     expect(screen.queryByRole('complementary', {
       name: 'Điều hướng quản trị',

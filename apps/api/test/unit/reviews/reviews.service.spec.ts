@@ -6,8 +6,13 @@ import {
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReviewsService } from '../../../src/reviews/reviews.service.js';
 import type { PrismaService } from '../../../src/prisma/prisma.service.js';
+import type { AuthPrincipal } from '../../../src/auth/tokens/auth-principal.js';
 
 describe('ReviewsService', () => {
+  const tenantPrincipal: AuthPrincipal = {
+    taiKhoanId: 1, sessionId: 'review-admin-session', roles: ['NHA_XE_ADMIN'],
+    permissions: ['review:read', 'review:moderate'], nhanVienId: 1, nhaXeId: 2,
+  };
   const customer = { khachHangId: 10 };
   const mockTrip = {
     chuyenXeId: 101,
@@ -372,7 +377,7 @@ describe('ReviewsService', () => {
         service.updateAdminReviewStatus(
           1,
           { status: 'DA_AN' },
-          { taiKhoanId: 1, vaiTro: 'ADMIN', nhaXeId: 2 } as any,
+          tenantPrincipal,
         ),
       ).rejects.toThrow(ForbiddenException);
     });
@@ -395,7 +400,7 @@ describe('ReviewsService', () => {
       const result = await service.replyAdminReview(
         1,
         { reply: 'Cảm ơn quý khách đã tin tưởng nhà xe!' },
-        { taiKhoanId: 1, vaiTro: 'ADMIN', nhaXeId: 2 } as any,
+        tenantPrincipal,
       );
 
       expect(result.data.reply?.content).toBe('Cảm ơn quý khách đã tin tưởng nhà xe!');
@@ -421,7 +426,7 @@ describe('ReviewsService', () => {
       const result = await service.replyAdminReview(
         1,
         { reply: '' },
-        { taiKhoanId: 1, vaiTro: 'ADMIN', nhaXeId: 2 } as any,
+        tenantPrincipal,
       );
 
       expect(result.data.reply).toBeNull();
@@ -438,9 +443,74 @@ describe('ReviewsService', () => {
         service.replyAdminReview(
           1,
           { reply: 'Phản hồi trái phép' },
-          { taiKhoanId: 1, vaiTro: 'ADMIN', nhaXeId: 2 } as any,
+          tenantPrincipal,
         ),
       ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('getAdminReviews rejects non-SUPER_ADMIN principal without nhaXeId', async () => {
+      await expect(
+        service.getAdminReviews(
+          { page: 1, pageSize: 10 },
+          { taiKhoanId: 1, roles: ['NHA_XE_ADMIN'], nhaXeId: null } as any,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+    });
+
+    it('getAdminReviews scopes tenant principal to nhaXeId even when busCompanyId is specified', async () => {
+      prisma.phanHoi.count.mockResolvedValue(0);
+      prisma.phanHoi.findMany.mockResolvedValue([]);
+
+      await service.getAdminReviews(
+        { page: 1, pageSize: 10, busCompanyId: 99 },
+        { taiKhoanId: 1, roles: ['NHA_XE_ADMIN'], nhaXeId: 2 } as any,
+      );
+
+      expect(prisma.phanHoi.count).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          chuyenXe: { nhaXeId: 2 },
+        }),
+      });
+    });
+
+    it('updateAdminReviewStatus allows NHA_XE_ADMIN to moderate own company review', async () => {
+      prisma.phanHoi.findUnique.mockResolvedValue({
+        phanHoiId: 1,
+        chuyenXe: { nhaXeId: 2 },
+      });
+      prisma.phanHoi.update.mockResolvedValue({
+        phanHoiId: 1,
+        trangThai: 'DA_AN',
+        updatedAt: new Date(),
+      });
+
+      const result = await service.updateAdminReviewStatus(
+        1,
+        { status: 'DA_AN' },
+        { taiKhoanId: 1, roles: ['NHA_XE_ADMIN'], nhaXeId: 2 } as any,
+      );
+
+      expect(result.data.status).toBe('DA_AN');
+    });
+
+    it('updateAdminReviewStatus allows SUPER_ADMIN to moderate any review', async () => {
+      prisma.phanHoi.findUnique.mockResolvedValue({
+        phanHoiId: 1,
+        chuyenXe: { nhaXeId: 99 },
+      });
+      prisma.phanHoi.update.mockResolvedValue({
+        phanHoiId: 1,
+        trangThai: 'DA_AN',
+        updatedAt: new Date(),
+      });
+
+      const result = await service.updateAdminReviewStatus(
+        1,
+        { status: 'DA_AN' },
+        { taiKhoanId: 1, roles: ['SUPER_ADMIN'], nhaXeId: null } as any,
+      );
+
+      expect(result.data.status).toBe('DA_AN');
     });
   });
 });

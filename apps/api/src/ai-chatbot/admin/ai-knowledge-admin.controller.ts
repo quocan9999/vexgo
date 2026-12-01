@@ -20,7 +20,6 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { RequireRoles } from '../../auth/decorators/require-roles.decorator.js';
-import { TENANT_PRINCIPAL_ROLES } from '../../auth/principal-scope.js';
 import { CurrentPrincipal } from '../../auth/decorators/current-principal.decorator.js';
 import type { AuthPrincipal } from '../../auth/tokens/auth-principal.js';
 import { AiKnowledgeAdminService } from './ai-knowledge-admin.service.js';
@@ -31,7 +30,7 @@ import { UpdateKnowledgeDocumentDto } from './dto/update-knowledge-document.dto.
 @ApiTags('Admin - Quản trị Tri thức AI (AI Knowledge Management)')
 @ApiBearerAuth('JWT-auth')
 @Controller('ai-chatbot/admin/documents')
-@RequireRoles('SUPER_ADMIN', ...TENANT_PRINCIPAL_ROLES)
+@RequireRoles('SUPER_ADMIN', 'NHA_XE_ADMIN')
 export class AiKnowledgeAdminController {
   constructor(private readonly knowledgeAdminService: AiKnowledgeAdminService) {}
 

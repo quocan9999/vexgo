@@ -145,7 +145,7 @@ export function AdminSessionGuard({ children }: { children: ReactNode }) {
     ? tenantLandingPath
     : scope === 'platform' &&
         requiredPermissions !== null &&
-        !pathname.startsWith('/reviews') &&
+        requiredPlatformPermissions === null &&
         !pathname.startsWith('/ai-knowledge')
       ? '/'
       : scope === 'platform' &&

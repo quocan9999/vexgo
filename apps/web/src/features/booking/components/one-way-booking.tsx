@@ -41,6 +41,7 @@ import {
   getEffectiveCargoUnitWeightKg,
   MAX_REGULAR_CARGO_PACKAGE_WEIGHT_KG,
 } from '../utils/cargo-weight';
+import { resolveInitialStopPointSelection } from '../utils/stop-point-selection';
 import { createPaymentDraft } from '../services/payment-draft';
 import { FeaturePlaceholderModal } from './feature-placeholder-modal';
 import { PromotionSelectorModal } from '@/features/promotions/components/promotion-selector-modal';
@@ -69,6 +70,8 @@ export interface OneWayBookingProps {
   post: Post;
   tripSeats: ApiTripSeat[];
   apiTrip?: ApiTrip;
+  initialPickupStationId?: number;
+  initialDropoffStationId?: number;
 }
 
 const formatDisplayPhone = (phone?: string | null): string => {
@@ -92,6 +95,8 @@ export const OneWayBooking: React.FC<OneWayBookingProps> = ({
   post,
   tripSeats,
   apiTrip,
+  initialPickupStationId,
+  initialDropoffStationId,
 }) => {
   const router = useRouter();
   const t = useTranslations('booking');
@@ -180,38 +185,63 @@ export const OneWayBooking: React.FC<OneWayBookingProps> = ({
     [dropoffPoints],
   );
 
-  const [pickupMode, setPickupMode] = useState<'station' | 'transfer'>('station');
-  const [dropoffMode, setDropoffMode] = useState<'station' | 'transfer'>('station');
+  const initialPickupSelection = resolveInitialStopPointSelection(
+    pickupPoints,
+    initialPickupStationId,
+  );
+  const initialDropoffSelection = resolveInitialStopPointSelection(
+    dropoffPoints,
+    initialDropoffStationId,
+  );
 
-  const [selectedPickupPointId, setSelectedPickupPointId] = useState<number | null>(() => {
-    const defaultPoint = pickupStations.find((p) => p.isDefault) || pickupStations[0] || pickupTransfers[0];
-    return defaultPoint?.diemDonTraChuyenXeId ?? null;
-  });
+  const [pickupMode, setPickupMode] = useState<'station' | 'transfer'>(
+    initialPickupSelection.mode,
+  );
+  const [dropoffMode, setDropoffMode] = useState<'station' | 'transfer'>(
+    initialDropoffSelection.mode,
+  );
 
-  const [selectedDropoffPointId, setSelectedDropoffPointId] = useState<number | null>(() => {
-    const defaultPoint = dropoffStations.find((p) => p.isDefault) || dropoffStations[0] || dropoffTransfers[0];
-    return defaultPoint?.diemDonTraChuyenXeId ?? null;
-  });
+  const [selectedPickupPointId, setSelectedPickupPointId] = useState<number | null>(
+    initialPickupSelection.pointId,
+  );
+  const [selectedDropoffPointId, setSelectedDropoffPointId] = useState<number | null>(
+    initialDropoffSelection.pointId,
+  );
+  const [missingRequestedPickup, setMissingRequestedPickup] = useState<boolean>(
+    initialPickupSelection.missingRequestedStation,
+  );
+  const [missingRequestedDropoff, setMissingRequestedDropoff] = useState<boolean>(
+    initialDropoffSelection.missingRequestedStation,
+  );
+
+  const pickupSelectionKey = `${apiTrip?.id ?? 'none'}:${initialPickupStationId ?? 'none'}:${pickupPoints.length > 0 ? 'ready' : 'empty'}`;
+  const dropoffSelectionKey = `${apiTrip?.id ?? 'none'}:${initialDropoffStationId ?? 'none'}:${dropoffPoints.length > 0 ? 'ready' : 'empty'}`;
+  const resolvedPickupKeyRef = useRef<string>(pickupSelectionKey);
+  const resolvedDropoffKeyRef = useRef<string>(dropoffSelectionKey);
 
   useEffect(() => {
-    if (pickupPoints.length > 0 && selectedPickupPointId === null) {
-      const defaultPoint = pickupStations.find((p) => p.isDefault) || pickupStations[0] || pickupTransfers[0];
-      if (defaultPoint?.diemDonTraChuyenXeId) {
-        setSelectedPickupPointId(defaultPoint.diemDonTraChuyenXeId);
-        setPickupMode(defaultPoint.type === 'transfer' ? 'transfer' : 'station');
-      }
-    }
-  }, [pickupPoints, pickupStations, pickupTransfers, selectedPickupPointId]);
+    if (resolvedPickupKeyRef.current === pickupSelectionKey) return;
+    resolvedPickupKeyRef.current = pickupSelectionKey;
+    const resolved = resolveInitialStopPointSelection(
+      pickupPoints,
+      initialPickupStationId,
+    );
+    setSelectedPickupPointId(resolved.pointId);
+    setPickupMode(resolved.mode);
+    setMissingRequestedPickup(resolved.missingRequestedStation);
+  }, [pickupSelectionKey, pickupPoints, initialPickupStationId]);
 
   useEffect(() => {
-    if (dropoffPoints.length > 0 && selectedDropoffPointId === null) {
-      const defaultPoint = dropoffStations.find((p) => p.isDefault) || dropoffStations[0] || dropoffTransfers[0];
-      if (defaultPoint?.diemDonTraChuyenXeId) {
-        setSelectedDropoffPointId(defaultPoint.diemDonTraChuyenXeId);
-        setDropoffMode(defaultPoint.type === 'transfer' ? 'transfer' : 'station');
-      }
-    }
-  }, [dropoffPoints, dropoffStations, dropoffTransfers, selectedDropoffPointId]);
+    if (resolvedDropoffKeyRef.current === dropoffSelectionKey) return;
+    resolvedDropoffKeyRef.current = dropoffSelectionKey;
+    const resolved = resolveInitialStopPointSelection(
+      dropoffPoints,
+      initialDropoffStationId,
+    );
+    setSelectedDropoffPointId(resolved.pointId);
+    setDropoffMode(resolved.mode);
+    setMissingRequestedDropoff(resolved.missingRequestedStation);
+  }, [dropoffSelectionKey, dropoffPoints, initialDropoffStationId]);
 
   const selectedPickupStop = React.useMemo(() => {
     if (!selectedPickupPointId) return null;
@@ -234,6 +264,7 @@ export const OneWayBooking: React.FC<OneWayBookingProps> = ({
       const first = pool[0];
       setSelectedPickupPointId(first.diemDonTraChuyenXeId ?? null);
       setPickupOverride(first.name);
+      setMissingRequestedPickup(false);
     }
   };
 
@@ -244,6 +275,7 @@ export const OneWayBooking: React.FC<OneWayBookingProps> = ({
       const first = pool[0];
       setSelectedDropoffPointId(first.diemDonTraChuyenXeId ?? null);
       setDropoffOverride(first.name);
+      setMissingRequestedDropoff(false);
     }
   };
 
@@ -252,9 +284,10 @@ export const OneWayBooking: React.FC<OneWayBookingProps> = ({
     const numId = Number(val);
     if (!Number.isNaN(numId) && numId > 0) {
       setSelectedPickupPointId(numId);
+      setMissingRequestedPickup(false);
       const stop = pickupPoints.find((p) => p.diemDonTraChuyenXeId === numId);
       if (stop) setPickupOverride(stop.name);
-    } else {
+    } else if (val) {
       setPickupOverride(val);
     }
   };
@@ -264,9 +297,10 @@ export const OneWayBooking: React.FC<OneWayBookingProps> = ({
     const numId = Number(val);
     if (!Number.isNaN(numId) && numId > 0) {
       setSelectedDropoffPointId(numId);
+      setMissingRequestedDropoff(false);
       const stop = dropoffPoints.find((p) => p.diemDonTraChuyenXeId === numId);
       if (stop) setDropoffOverride(stop.name);
-    } else {
+    } else if (val) {
       setDropoffOverride(val);
     }
   };
@@ -859,6 +893,23 @@ export const OneWayBooking: React.FC<OneWayBookingProps> = ({
     ) {
       setSubmitError(t('seatChangedError'));
       await refreshSeatMap(tripId);
+      return;
+    }
+
+    if (pickupPoints.length > 0 && selectedPickupPointId === null) {
+      setSubmitError(
+        locale === 'vi'
+          ? 'Vui lòng chọn lại điểm đón phù hợp cho chuyến xe này.'
+          : 'Please select a valid pickup point for this trip.',
+      );
+      return;
+    }
+    if (dropoffPoints.length > 0 && selectedDropoffPointId === null) {
+      setSubmitError(
+        locale === 'vi'
+          ? 'Vui lòng chọn lại điểm trả phù hợp cho chuyến xe này.'
+          : 'Please select a valid drop-off point for this trip.',
+      );
       return;
     }
 
@@ -1677,16 +1728,29 @@ export const OneWayBooking: React.FC<OneWayBookingProps> = ({
                   </div>
                   <div className="relative">
                     <select
-                      value={selectedPickupPointId ?? pickup}
+                      value={
+                        (pickupMode === 'transfer' ? pickupTransfers : pickupStations).length > 0
+                          ? (selectedPickupPointId ?? '')
+                          : pickup
+                      }
                       onChange={handlePickupSelectChange}
-                      className="h-11 w-full appearance-none rounded-lg border border-slate-300 bg-white px-3 pr-9 text-sm font-bold text-slate-900 outline-none focus:border-accent"
+                      className={`h-11 w-full appearance-none rounded-lg border bg-white px-3 pr-9 text-sm font-bold text-slate-900 outline-none focus:border-accent ${
+                        missingRequestedPickup ? 'border-amber-500' : 'border-slate-300'
+                      }`}
                     >
                       {(pickupMode === 'transfer' ? pickupTransfers : pickupStations).length > 0 ? (
-                        (pickupMode === 'transfer' ? pickupTransfers : pickupStations).map((p) => (
-                          <option key={p.diemDonTraChuyenXeId ?? p.id} value={p.diemDonTraChuyenXeId ?? p.name}>
-                            {p.time ? `${p.time} - ` : ''}{p.name}{p.phuPhi && p.phuPhi > 0 ? ` (+${formatMoney(p.phuPhi)})` : ''}
-                          </option>
-                        ))
+                        <>
+                          {selectedPickupPointId === null && (
+                            <option value="" disabled>
+                              {locale === 'vi' ? '-- Vui lòng chọn điểm đón --' : '-- Please select a pickup point --'}
+                            </option>
+                          )}
+                          {(pickupMode === 'transfer' ? pickupTransfers : pickupStations).map((p) => (
+                            <option key={p.diemDonTraChuyenXeId ?? p.id} value={p.diemDonTraChuyenXeId ?? p.name}>
+                              {p.time ? `${p.time} - ` : ''}{p.name}{p.phuPhi && p.phuPhi > 0 ? ` (+${formatMoney(p.phuPhi)})` : ''}
+                            </option>
+                          ))}
+                        </>
                       ) : (
                         <>
                           <option value={post.province}>{post.province}</option>
@@ -1698,6 +1762,13 @@ export const OneWayBooking: React.FC<OneWayBookingProps> = ({
                     </select>
                     <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                   </div>
+                  {missingRequestedPickup && (
+                    <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-2">
+                      {locale === 'vi'
+                        ? 'Điểm đón từ tìm kiếm không còn khả dụng trên chuyến này. Vui lòng chọn lại điểm đón.'
+                        : 'The pickup station from your search is no longer available on this trip. Please select a pickup point.'}
+                    </p>
+                  )}
                   {selectedPickupStop?.address && (
                     <p className="text-xs text-slate-600 leading-relaxed flex items-start gap-1">
                       <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
@@ -1751,16 +1822,29 @@ export const OneWayBooking: React.FC<OneWayBookingProps> = ({
                   </div>
                   <div className="relative">
                     <select
-                      value={selectedDropoffPointId ?? dropoff}
+                      value={
+                        (dropoffMode === 'transfer' ? dropoffTransfers : dropoffStations).length > 0
+                          ? (selectedDropoffPointId ?? '')
+                          : dropoff
+                      }
                       onChange={handleDropoffSelectChange}
-                      className="h-11 w-full appearance-none rounded-lg border border-slate-300 bg-white px-3 pr-9 text-sm font-bold text-slate-900 outline-none focus:border-accent"
+                      className={`h-11 w-full appearance-none rounded-lg border bg-white px-3 pr-9 text-sm font-bold text-slate-900 outline-none focus:border-accent ${
+                        missingRequestedDropoff ? 'border-amber-500' : 'border-slate-300'
+                      }`}
                     >
                       {(dropoffMode === 'transfer' ? dropoffTransfers : dropoffStations).length > 0 ? (
-                        (dropoffMode === 'transfer' ? dropoffTransfers : dropoffStations).map((p) => (
-                          <option key={p.diemDonTraChuyenXeId ?? p.id} value={p.diemDonTraChuyenXeId ?? p.name}>
-                            {p.time ? `${p.time} - ` : ''}{p.name}{p.phuPhi && p.phuPhi > 0 ? ` (+${formatMoney(p.phuPhi)})` : ''}
-                          </option>
-                        ))
+                        <>
+                          {selectedDropoffPointId === null && (
+                            <option value="" disabled>
+                              {locale === 'vi' ? '-- Vui lòng chọn điểm trả --' : '-- Please select a drop-off point --'}
+                            </option>
+                          )}
+                          {(dropoffMode === 'transfer' ? dropoffTransfers : dropoffStations).map((p) => (
+                            <option key={p.diemDonTraChuyenXeId ?? p.id} value={p.diemDonTraChuyenXeId ?? p.name}>
+                              {p.time ? `${p.time} - ` : ''}{p.name}{p.phuPhi && p.phuPhi > 0 ? ` (+${formatMoney(p.phuPhi)})` : ''}
+                            </option>
+                          ))}
+                        </>
                       ) : (
                         <>
                           <option value={post.district}>{post.district}</option>
@@ -1772,6 +1856,13 @@ export const OneWayBooking: React.FC<OneWayBookingProps> = ({
                     </select>
                     <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
                   </div>
+                  {missingRequestedDropoff && (
+                    <p className="text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-md px-2.5 py-2">
+                      {locale === 'vi'
+                        ? 'Điểm trả từ tìm kiếm không còn khả dụng trên chuyến này. Vui lòng chọn lại điểm trả.'
+                        : 'The drop-off station from your search is no longer available on this trip. Please select a drop-off point.'}
+                    </p>
+                  )}
                   {selectedDropoffStop?.address && (
                     <p className="text-xs text-slate-600 leading-relaxed flex items-start gap-1">
                       <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
@@ -2144,6 +2235,31 @@ export const OneWayBooking: React.FC<OneWayBookingProps> = ({
                     {formatMoney(baseFareNumber * selectedSeats.length)}
                   </strong>
                 </div>
+
+                {totalSurchargePerSeat > 0 && selectedSeats.length > 0 && (
+                  <>
+                    {pickupSurcharge > 0 && (
+                      <div className="flex justify-between gap-3">
+                        <span className="text-slate-500 font-semibold">
+                          {t('pickupSurchargeWithCount', { count: selectedSeats.length })}
+                        </span>
+                        <strong className="text-slate-800">
+                          +{formatMoney(pickupSurcharge * selectedSeats.length)}
+                        </strong>
+                      </div>
+                    )}
+                    {dropoffSurcharge > 0 && (
+                      <div className="flex justify-between gap-3">
+                        <span className="text-slate-500 font-semibold">
+                          {t('dropoffSurchargeWithCount', { count: selectedSeats.length })}
+                        </span>
+                        <strong className="text-slate-800">
+                          +{formatMoney(dropoffSurcharge * selectedSeats.length)}
+                        </strong>
+                      </div>
+                    )}
+                  </>
+                )}
 
                 {promotionQuote && Number(promotionQuote.discountAmount) > 0 && (
                   <div className="flex justify-between gap-3 text-emerald-700">

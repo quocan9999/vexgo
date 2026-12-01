@@ -431,6 +431,17 @@ function CancelTicketContent() {
       return;
     }
 
+    const ticketsToCancel = isMultiTicket
+      ? bookingTickets.filter((tItem) =>
+          selectedTicketCodes.includes(tItem.ticketCode),
+        )
+      : [ticket];
+    if (ticketsToCancel.some((tItem) => !isCancellationQuote(tItem.cancellation))) {
+      const msg = t('cannotDetermineCancelFee');
+      setCancelError(msg);
+      return;
+    }
+
     setIsCancelling(true);
     setCancelError(null);
 
@@ -581,26 +592,48 @@ function CancelTicketContent() {
     eligibility?.reason === 'LESS_THAN_4_HOURS' ||
     eligibility?.reason === 'LESS_THAN_12_HOURS';
 
-  const cancelFeeRate = eligibility?.cancelFeeRate ?? 0;
+  const targetTickets = isMultiTicket
+    ? selectedTickets
+    : ticket
+      ? [ticket]
+      : [];
 
-  const selectedSubtotal = isMultiTicket
-    ? selectedTickets.reduce((sum, tItem) => sum + (tItem.price || 0), 0)
-    : (ticket?.price ?? 0);
+  const hasMissingSelectedQuote =
+    targetTickets.length > 0 &&
+    targetTickets.some((tItem) => !isCancellationQuote(tItem.cancellation));
 
-  const calculatedCancelFee = Math.round(selectedSubtotal * cancelFeeRate);
-  const calculatedRefundAmount = Math.max(
+  const selectedSubtotal = targetTickets.reduce(
+    (sum, tItem) => sum + (tItem.price || 0),
     0,
-    selectedSubtotal - calculatedCancelFee,
   );
 
-  const cancelFee =
-    cancelResult?.cancelFee ??
-    (isMultiTicket ? calculatedCancelFee : (eligibility?.cancelFee ?? 0));
-  const refundAmount =
-    cancelResult?.refundAmount ??
-    (isMultiTicket
-      ? calculatedRefundAmount
-      : (eligibility?.refundAmount ?? 0));
+  const quotedCancelFee = hasMissingSelectedQuote
+    ? null
+    : targetTickets.reduce(
+        (sum, tItem) => sum + (tItem.cancellation?.cancelFee ?? 0),
+        0,
+      );
+  const quotedRefundAmount = hasMissingSelectedQuote
+    ? null
+    : targetTickets.reduce(
+        (sum, tItem) => sum + (tItem.cancellation?.refundAmount ?? 0),
+        0,
+      );
+
+  const distinctFeeRates = Array.from(
+    new Set(
+      targetTickets
+        .map((tItem) => tItem.cancellation?.cancelFeeRate)
+        .filter((rate): rate is number => typeof rate === 'number'),
+    ),
+  );
+  const commonCancelFeeRate =
+    distinctFeeRates.length === 1 ? distinctFeeRates[0] : null;
+
+  const cancelFee = cancelResult?.cancelFee ?? quotedCancelFee ?? 0;
+  const refundAmount = cancelResult?.refundAmount ?? quotedRefundAmount ?? 0;
+  const hasRefund = !hasMissingSelectedQuote && refundAmount > 0;
+  const finalRefundAmount = cancelResult?.refundAmount ?? 0;
 
   const handleToggleSelectAll = () => {
     if (selectedTicketCodes.length === cancellableTickets.length) {
@@ -629,7 +662,7 @@ function CancelTicketContent() {
         <div className="max-w-6xl mx-auto relative z-10">
           <div>
             <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight text-white mb-2">
-              {t('cancelHeroTitle')} , <br className="hidden sm:inline" />
+              {t('cancelHeroTitle')} <br className="hidden sm:inline" />
               <span className="text-[#FF7D42]">{t('cancelHeroSubtitle')}</span>
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 max-w-xl leading-relaxed">
@@ -673,7 +706,10 @@ function CancelTicketContent() {
             {step === 1 && (
               <form onSubmit={handleLookup} className="max-w-xl mx-auto space-y-5">
                 <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+                  <label
+                    htmlFor="cancel-phone"
+                    className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2"
+                  >
                     {t('phone')} <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
@@ -683,7 +719,9 @@ function CancelTicketContent() {
                       }`}
                     />
                     <input
-                      type="text"
+                      id="cancel-phone"
+                      type="tel"
+                      autoComplete="tel"
                       value={phone}
                       onChange={(e) => {
                         setPhone(e.target.value);
@@ -708,7 +746,10 @@ function CancelTicketContent() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+                  <label
+                    htmlFor="cancel-ticket-code"
+                    className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2"
+                  >
                     {t('ticketCode')} <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
@@ -718,6 +759,7 @@ function CancelTicketContent() {
                       }`}
                     />
                     <input
+                      id="cancel-ticket-code"
                       type="text"
                       value={ticketCode}
                       onChange={(e) => {
@@ -812,7 +854,9 @@ function CancelTicketContent() {
                         {isMultiTicket ? t('bookingEligibleForCancel') : t('eligibleForCancel')}
                       </h3>
                       <p className="text-[14px] text-[#065F46]/80 mt-1">
-                        {t('eligibleCancelNotice', { time: departureInfo.time, date: departureInfo.date })}
+                        {hasRefund
+                          ? t('eligibleCancelNotice', { time: departureInfo.time, date: departureInfo.date })
+                          : t('eligibleCancelNoticeNoRefund', { time: departureInfo.time, date: departureInfo.date })}
                       </p>
                     </div>
                   </div>
@@ -1013,47 +1057,69 @@ function CancelTicketContent() {
                   <h3 className="font-bold text-slate-900 text-[15px]">
                     {t('feeAndRefundPolicy')}
                   </h3>
-                  <div className="space-y-3 text-[14px]">
-                    {isMultiTicket && (
+                  {hasMissingSelectedQuote ? (
+                    <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm font-medium text-amber-900">
+                      {t('cannotDetermineCancelFee')}
+                    </div>
+                  ) : (
+                    <div className="space-y-3 text-[14px]">
+                      {isMultiTicket && (
+                        <div className="flex justify-between items-center text-slate-600">
+                          <span>{t('selectedTicketsCountLabel')}</span>
+                          <span className="font-bold text-slate-800">
+                            {selectedTicketCodes.length} {t('unitTickets')}
+                          </span>
+                        </div>
+                      )}
                       <div className="flex justify-between items-center text-slate-600">
-                        <span>{t('selectedTicketsCountLabel')}</span>
+                        <span>{t('totalSelectedTicketsValueLabel')}</span>
                         <span className="font-bold text-slate-800">
-                          {selectedTicketCodes.length} {t('unitTickets')}
+                          {formatCurrency(selectedSubtotal, locale)}
                         </span>
                       </div>
-                    )}
-                    <div className="flex justify-between items-center text-slate-600">
-                      <span>{t('totalSelectedTicketsValueLabel')}</span>
-                      <span className="font-bold text-slate-800">
-                        {formatCurrency(selectedSubtotal, locale)}
-                      </span>
+                      <div className="flex justify-between items-center">
+                        <span className="text-slate-600">
+                          {commonCancelFeeRate !== null
+                            ? t('standardCancelFee', { rate: Math.round(commonCancelFeeRate * 100) })
+                            : t('standardCancelFeeNoRate')}
+                        </span>
+                        <span className="font-bold text-rose-600">
+                          -{formatCurrency(cancelFee, locale)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-center text-base pt-3 border-t border-slate-200">
+                        <span className="font-bold text-slate-900">{t('estimatedRefund')}:</span>
+                        <span className="font-black text-emerald-600 text-lg">
+                          {formatCurrency(refundAmount, locale)}
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex justify-between items-center">
-                      <span className="text-slate-600">
-                        {t('standardCancelFee', { rate: Math.round(cancelFeeRate * 100) })}
-                      </span>
-                      <span className="font-bold text-rose-600">
-                        -{formatCurrency(cancelFee, locale)}
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center text-base pt-3 border-t border-slate-200">
-                      <span className="font-bold text-slate-900">{t('estimatedRefund')}:</span>
-                      <span className="font-black text-emerald-600 text-lg">
-                        {formatCurrency(refundAmount, locale)}
-                      </span>
-                    </div>
-                  </div>
+                  )}
                 </div>
 
-                <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm space-y-1.5 shadow-xs">
-                  <div className="flex items-center gap-2 font-bold text-amber-950">
-                    <Phone className="w-4 h-4 text-amber-600 shrink-0" />
-                    <span>{t('refundNoticeTitle')}</span>
-                  </div>
-                  <p className="leading-relaxed text-amber-800">
-                    {t('refundNoticeDesc', { operator: ticket.busCompanyName || 'nhà xe' })}
-                  </p>
-                </div>
+                {!hasMissingSelectedQuote && (
+                  hasRefund ? (
+                    <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm space-y-1.5 shadow-xs">
+                      <div className="flex items-center gap-2 font-bold text-amber-950">
+                        <Phone className="w-4 h-4 text-amber-600 shrink-0" />
+                        <span>{t('refundNoticeTitle')}</span>
+                      </div>
+                      <p className="leading-relaxed text-amber-800">
+                        {t('refundNoticeDesc', { operator: ticket.busCompanyName || 'nhà xe' })}
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-slate-700 text-xs sm:text-sm space-y-1.5 shadow-xs">
+                      <div className="flex items-center gap-2 font-bold text-slate-900">
+                        <AlertCircle className="w-4 h-4 text-slate-500 shrink-0" />
+                        <span>{t('noRefundNoticeTitle')}</span>
+                      </div>
+                      <p className="leading-relaxed text-slate-600">
+                        {t('noRefundNoticeDesc')}
+                      </p>
+                    </div>
+                  )
+                )}
 
                 {!isCancelled && !isPastDeparture && (
                   <label className="flex items-start gap-3 p-4 bg-slate-50 rounded-xl border border-slate-200 cursor-pointer hover:bg-slate-100 transition-colors">
@@ -1064,7 +1130,7 @@ function CancelTicketContent() {
                       className="mt-1 w-4 h-4 rounded border-slate-300 text-[#E04115] focus:ring-[#E04115] cursor-pointer"
                     />
                     <span className="text-sm text-slate-700 font-medium">
-                      {t('agreeCancelTerms')}
+                      {hasRefund ? t('agreeCancelTerms') : t('agreeCancelTermsNoRefund')}
                     </span>
                   </label>
                 )}
@@ -1085,6 +1151,7 @@ function CancelTicketContent() {
                       isCancelled ||
                       isPastDeparture ||
                       isNearDeparture ||
+                      hasMissingSelectedQuote ||
                       eligibility?.eligible === false ||
                       (isMultiTicket && selectedTicketCodes.length === 0)
                     }
@@ -1095,6 +1162,7 @@ function CancelTicketContent() {
                       !isCancelled &&
                       !isPastDeparture &&
                       !isNearDeparture &&
+                      !hasMissingSelectedQuote &&
                       eligibility?.eligible !== false &&
                       (!isMultiTicket || selectedTicketCodes.length > 0)
                         ? 'bg-[#E04115] text-white hover:bg-[#c93a12]'
@@ -1147,21 +1215,31 @@ function CancelTicketContent() {
                   )}
                 </div>
 
-                <div className="p-5 rounded-2xl bg-amber-50/90 border border-amber-200 text-left max-w-md mx-auto space-y-2.5 shadow-xs">
-                  <div className="flex items-center gap-2 font-black text-amber-950 text-base">
-                    <Phone className="w-5 h-5 text-amber-600 shrink-0" />
-                    <span>{t('contactOperatorForRefundTitle')}</span>
-                  </div>
-                  {cancelResult?.refundAmount !== undefined && cancelResult.refundAmount > 0 && (
+                {finalRefundAmount > 0 ? (
+                  <div className="p-5 rounded-2xl bg-amber-50/90 border border-amber-200 text-left max-w-md mx-auto space-y-2.5 shadow-xs">
+                    <div className="flex items-center gap-2 font-black text-amber-950 text-base">
+                      <Phone className="w-5 h-5 text-amber-600 shrink-0" />
+                      <span>{t('contactOperatorForRefundTitle')}</span>
+                    </div>
                     <div className="p-3 bg-white/80 rounded-xl border border-amber-200/60 flex items-center justify-between text-sm">
                       <span className="text-slate-600 font-medium">{t('estimatedRefund')}:</span>
-                      <strong className="font-black text-emerald-600 text-base">{formatCurrency(cancelResult.refundAmount, locale)}</strong>
+                      <strong className="font-black text-emerald-600 text-base">{formatCurrency(finalRefundAmount, locale)}</strong>
                     </div>
-                  )}
-                  <p className="text-xs text-slate-600 leading-relaxed">
-                    {t('refundNoticeSuccess', { operator: ticket?.busCompanyName || 'nhà xe' })}
-                  </p>
-                </div>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      {t('refundNoticeSuccess', { operator: ticket?.busCompanyName || 'nhà xe' })}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="p-5 rounded-2xl bg-slate-50 border border-slate-200 text-left max-w-md mx-auto space-y-2 shadow-xs">
+                    <div className="flex items-center gap-2 font-black text-slate-900 text-base">
+                      <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+                      <span>{t('noRefundSuccessTitle')}</span>
+                    </div>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      {t('noRefundSuccessDesc')}
+                    </p>
+                  </div>
+                )}
 
                 <div className="pt-4 flex flex-col sm:flex-row items-center justify-center gap-3">
                   <Link

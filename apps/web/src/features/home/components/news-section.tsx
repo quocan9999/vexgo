@@ -4,12 +4,13 @@
 import React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { ChevronRight, ArrowRight } from 'lucide-react';
 import { NEWS_ARTICLES } from '@/features/news/data/news.data';
 
 export const NewsSection: React.FC = () => {
   const t = useTranslations('home');
+  const locale = useLocale();
 
   return (
     <section className="py-12 md:py-16 bg-[#F8FAFC]">
@@ -33,46 +34,52 @@ export const NewsSection: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-          {NEWS_ARTICLES.map((news) => (
-            <Link
-              key={news.id}
-              href={`/news/${news.id}`}
-              className="group text-left bg-white rounded-2xl overflow-hidden border border-slate-200/90 shadow-sm hover:shadow-xl transition-all duration-300 hover:-translate-y-1 flex flex-col h-full focus:outline-none focus:ring-2 focus:ring-[#FF5722]"
-            >
-              <div className="relative pt-[58%] overflow-hidden bg-slate-100">
-                <Image
-                  src={news.img}
-                  alt={news.title}
-                  fill
-                  sizes="(max-width: 640px) 100vw, 33vw"
-                  className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
-                />
-                <div className="absolute top-3.5 left-3.5">
-                  <span className="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wide bg-black/60 backdrop-blur-xs text-white">
-                    {news.categoryLabel}
-                  </span>
-                </div>
-              </div>
+          {NEWS_ARTICLES.map((news) => {
+            const title = locale === 'en' ? (news.titleEn ?? news.title) : news.title;
+            const summary = locale === 'en' ? (news.summaryEn ?? news.summary) : news.summary;
+            const categoryLabel = locale === 'en' ? (news.categoryLabelEn ?? news.categoryLabel) : news.categoryLabel;
 
-              <div className="p-5 flex flex-col flex-1 justify-between">
-                <div>
-                  <h3 className="text-sm sm:text-[15px] font-extrabold text-slate-900 group-hover:text-brand transition-colors line-clamp-2 uppercase leading-snug">
-                    {news.title}
-                  </h3>
-                  <p className="mt-2 text-xs text-slate-500 line-clamp-2 leading-relaxed">
-                    {news.summary}
-                  </p>
+            return (
+              <Link
+                key={news.id}
+                href={`/news/${news.id}`}
+                className="group text-left bg-white rounded-2xl overflow-hidden border border-slate-200/90 shadow-sm hover:shadow-xl transition-all duration-300 hover:-translate-y-1 flex flex-col h-full focus:outline-none focus:ring-2 focus:ring-[#FF5722]"
+              >
+                <div className="relative pt-[58%] overflow-hidden bg-slate-100">
+                  <Image
+                    src={news.img}
+                    alt={title}
+                    fill
+                    sizes="(max-width: 640px) 100vw, 33vw"
+                    className="absolute inset-0 w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                  />
+                  <div className="absolute top-3.5 left-3.5">
+                    <span className="px-2.5 py-1 rounded-md text-[10px] font-bold uppercase tracking-wide bg-black/60 backdrop-blur-xs text-white">
+                      {categoryLabel}
+                    </span>
+                  </div>
                 </div>
 
-                <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
-                  <span className="text-slate-400 font-medium">{news.date}</span>
-                  <span className="font-extrabold text-[#FF5722] group-hover:text-[#E64A19] flex items-center gap-0.5 transition-colors">
-                    {t('readDetails')} <ChevronRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
-                  </span>
+                <div className="p-5 flex flex-col flex-1 justify-between">
+                  <div>
+                    <h3 className="text-sm sm:text-[15px] font-extrabold text-slate-900 group-hover:text-brand transition-colors line-clamp-2 uppercase leading-snug">
+                      {title}
+                    </h3>
+                    <p className="mt-2 text-xs text-slate-500 line-clamp-2 leading-relaxed">
+                      {summary}
+                    </p>
+                  </div>
+
+                  <div className="mt-5 pt-3 border-t border-slate-100 flex items-center justify-between text-xs">
+                    <span className="text-slate-400 font-medium">{news.date}</span>
+                    <span className="font-extrabold text-[#FF5722] group-hover:text-[#E64A19] flex items-center gap-0.5 transition-colors">
+                      {t('readDetails')} <ChevronRight className="w-3.5 h-3.5 transition-transform group-hover:translate-x-0.5" />
+                    </span>
+                  </div>
                 </div>
-              </div>
-            </Link>
-          ))}
+              </Link>
+            );
+          })}
         </div>
 
         {/* Pagination dots */}

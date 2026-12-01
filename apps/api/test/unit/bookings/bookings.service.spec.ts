@@ -1096,4 +1096,52 @@ describe('BookingsService', () => {
       );
     });
   });
+
+  describe('P1-16: getTripEarliestDepartureTime consistency', () => {
+    it('rejects getBookingQuote with TRIP_DEPARTED when an earlier pickup point has passed', async () => {
+      const now = new Date();
+      // Base departure is 30 minutes in the future, but earliest pickup is -60 minutes (30 mins ago)
+      const baseTime = new Date(now.getTime() + 30 * 60 * 1000);
+      const vnOffsetMs = 7 * 60 * 60 * 1000;
+      const vnDate = new Date(baseTime.getTime() + vnOffsetMs);
+      const ngayKhoiHanh = new Date(
+        Date.UTC(vnDate.getUTCFullYear(), vnDate.getUTCMonth(), vnDate.getUTCDate()),
+      );
+      const gioKhoiHanh = new Date(
+        Date.UTC(1970, 0, 1, vnDate.getUTCHours(), vnDate.getUTCMinutes(), 0),
+      );
+
+      const prismaMock: any = {
+        chuyenXe: {
+          findUnique: vi.fn().mockResolvedValue({
+            chuyenXeId: 50,
+            trangThai: 'CHUA_KHOI_HANH',
+            ngayKhoiHanh,
+            gioKhoiHanh,
+            nhaXeId: 1,
+            tuyenXeId: 2,
+            xe: { loaiXeId: 3 },
+            diemDonTraChuyenXes: [{ loaiDiem: 'DON', phutLech: -60 }],
+          }),
+        },
+        gheChuyenXe: {
+          findMany: vi.fn().mockResolvedValue([{ gheChuyenXeId: 101 }]),
+        },
+      };
+
+      const bookingService = new BookingsService(
+        prismaMock,
+        config as unknown as ConfigService,
+        undefined as any,
+        undefined as any,
+        undefined as any,
+        undefined as any,
+        undefined as any,
+      );
+
+      await expect(bookingService.getBookingQuote(50, [101])).rejects.toMatchObject({
+        response: { error: 'TRIP_DEPARTED' },
+      });
+    });
+  });
 });

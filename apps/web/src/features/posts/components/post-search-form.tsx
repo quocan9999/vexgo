@@ -3,6 +3,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { LocationPicker } from '@/features/locations/components/location-picker';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
@@ -11,6 +12,7 @@ import { BookingGuideModal } from '@/features/booking/components/booking-guide-m
 import { ShipmentGuideModal } from '@/features/shipments/components/shipment-guide-modal';
 
 export const PostSearchForm: React.FC = () => {
+  const t = useTranslations('home');
   const searchParams = useSearchParams();
   const [activeSearchTab, setActiveSearchTab] = useState<'BUY' | 'RENT'>(
     (searchParams?.get('needType') as 'BUY' | 'RENT') || 'BUY'
@@ -113,7 +115,8 @@ export const PostSearchForm: React.FC = () => {
                   type="button"
                   onClick={swapRoute}
                   className="w-11 h-11 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-brand flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                  title="Đổi chiều tuyến"
+                  title={t('swapRoutes')}
+                  aria-label={t('swapRoutes')}
                 >
                   <ArrowRightLeft className="w-5 h-5" />
                 </button>
@@ -244,7 +247,8 @@ export const PostSearchForm: React.FC = () => {
                 type="button"
                 onClick={swapRoute}
                 className="w-11 h-11 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-brand flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                title="Đổi chiều tuyến"
+                title={t('swapRoutes')}
+                aria-label={t('swapRoutes')}
               >
                 <ArrowRightLeft className="w-5 h-5" />
               </button>
