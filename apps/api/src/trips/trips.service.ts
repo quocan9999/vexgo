@@ -102,6 +102,7 @@ export interface StopPointPayload {
   phuPhi?: number;
   phutCoMatTruoc?: number;
   diemDonTraChuyenXeId?: number;
+  stationId?: number;
   benTrungChuyen?: {
     id: number;
     name: string;
@@ -282,6 +283,7 @@ function computePickupAndDropoffPoints(
         phuPhi: Number(p.phuPhi ?? 0),
         phutCoMatTruoc: p.phutCoMatTruoc ?? 15,
         diemDonTraChuyenXeId: p.diemDonTraChuyenXeId,
+        stationId: p.diemDonTraId ?? p.diemDonTra.diemDonTraId,
         benTrungChuyen: p.diemDonTra.benTrungChuyen
           ? {
               id: p.diemDonTra.benTrungChuyen.diemDonTraId,
