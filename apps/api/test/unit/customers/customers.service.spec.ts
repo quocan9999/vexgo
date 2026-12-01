@@ -1,7 +1,7 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Prisma } from '../../../src/generated/prisma/client.js';
 import { CustomersService } from '../../../src/customers/customers.service.js';
 import { UpdateMeDto } from '../../../src/customers/dto/update-me.dto.js';
@@ -235,10 +235,16 @@ describe('CustomersService - Admin operations', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-01T00:00:00.000Z'));
     prisma.khachHang.findFirst.mockResolvedValue(mockAdminCustomer);
     tx.taiKhoan.update.mockResolvedValue(mockAdminCustomer.taiKhoan);
     tx.taiKhoan.findUnique.mockResolvedValue(mockAdminCustomer.taiKhoan);
     tx.phienDangNhap.updateMany.mockResolvedValue({ count: 1 });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
   });
 
   describe('getAdminCustomerById', () => {

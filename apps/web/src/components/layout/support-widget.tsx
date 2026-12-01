@@ -273,9 +273,9 @@ function useSafeWidgetTranslations() {
 
   try {
     const t = useTranslations('chat');
-    const safeT = (key: string, values?: Record<string, unknown>) => {
+    const safeT = (key: Parameters<typeof t>[0], values?: Parameters<typeof t>[1]) => {
       try {
-        const res = t(key as any, values as any);
+        const res = t(key, values);
         if (res === key || res === `chat.${key}`) {
           return getFallback(key, values);
         }
