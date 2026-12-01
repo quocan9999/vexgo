@@ -629,7 +629,7 @@ function CancelTicketContent() {
         <div className="max-w-6xl mx-auto relative z-10">
           <div>
             <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight text-white mb-2">
-              {t('cancelHeroTitle')} , <br className="hidden sm:inline" />
+              {t('cancelHeroTitle')} <br className="hidden sm:inline" />
               <span className="text-[#FF7D42]">{t('cancelHeroSubtitle')}</span>
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 max-w-xl leading-relaxed">
@@ -673,7 +673,10 @@ function CancelTicketContent() {
             {step === 1 && (
               <form onSubmit={handleLookup} className="max-w-xl mx-auto space-y-5">
                 <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+                  <label
+                    htmlFor="cancel-phone"
+                    className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2"
+                  >
                     {t('phone')} <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
@@ -683,7 +686,9 @@ function CancelTicketContent() {
                       }`}
                     />
                     <input
-                      type="text"
+                      id="cancel-phone"
+                      type="tel"
+                      autoComplete="tel"
                       value={phone}
                       onChange={(e) => {
                         setPhone(e.target.value);
@@ -708,7 +713,10 @@ function CancelTicketContent() {
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2">
+                  <label
+                    htmlFor="cancel-ticket-code"
+                    className="block text-xs font-bold text-slate-500 uppercase tracking-wider mb-2"
+                  >
                     {t('ticketCode')} <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
@@ -718,6 +726,7 @@ function CancelTicketContent() {
                       }`}
                     />
                     <input
+                      id="cancel-ticket-code"
                       type="text"
                       value={ticketCode}
                       onChange={(e) => {

@@ -247,20 +247,21 @@ describe('admin access scope and permissions', () => {
     expect(hasAdminPermission(platform, bookingReadPermission)).toBe(false);
   });
 
-  it('uses tenant RBAC as a fallback only for an authorized tenant admin', () => {
+  it('keeps tenant RBAC permissions separate from role-based knowledge access', () => {
     const tenantAdmin = makeTenantSession(['NHA_XE_ADMIN'], ['role:read']);
     const employeeWithSameKeys = makeTenantSession(
       ['NHAN_VIEN_CSKH'],
       ['role:read', 'permission:assign'],
     );
 
-    expect(getFirstAccessibleAdminPath(tenantAdmin)).toBe('/tenant-rbac');
+    expect(canReadTenantRbac(tenantAdmin)).toBe(true);
+    expect(getFirstAccessibleAdminPath(tenantAdmin)).toBe('/ai-knowledge');
     expect(getFirstAccessibleAdminPath(employeeWithSameKeys)).toBeNull();
     expect(
       getFirstAccessibleAdminPath(
         makeTenantSession(['NHA_XE_ADMIN'], ['permission:assign']),
       ),
-    ).toBeNull();
+    ).toBe('/ai-knowledge');
   });
 
   it('uses booking management as the landing page when it is the only readable operation', () => {
@@ -330,22 +331,30 @@ describe('admin access scope and permissions', () => {
     expect(getFirstAccessibleAdminPath(sessionWithManage)).toBe('/support-chat');
   });
 
-  it('allows access to ai-knowledge for both platform and tenant sessions with appropriate permissions', () => {
+  it('restricts knowledge administration to platform and tenant administrators', () => {
     const tenantWithRead = makeTenantSession(['NHAN_VIEN_CSKH'], ['chat:read']);
     const tenantWithManage = makeTenantSession(['NHAN_VIEN_CSKH'], ['chat:manage']);
     const tenantWithoutChat = makeTenantSession(['NHAN_VIEN_DIEU_HANH'], ['vehicle:read']);
     const platformSession = makePlatformSession();
+    const tenantAdmin = makeTenantSession(['NHA_XE_ADMIN']);
 
     // canAccessAiKnowledge
-    expect(canAccessAiKnowledge(tenantWithRead)).toBe(true);
-    expect(canAccessAiKnowledge(tenantWithManage)).toBe(true);
+    expect(canAccessAiKnowledge(tenantWithRead)).toBe(false);
+    expect(canAccessAiKnowledge(tenantWithManage)).toBe(false);
+    expect(canAccessAiKnowledge(tenantAdmin)).toBe(true);
     expect(canAccessAiKnowledge(tenantWithoutChat)).toBe(false);
     expect(canAccessAiKnowledge(platformSession)).toBe(true);
     expect(canAccessAiKnowledge(null)).toBe(false);
 
     // canAccessTenantPath for /ai-knowledge
-    expect(canAccessTenantPath(tenantWithRead, '/ai-knowledge')).toBe(true);
-    expect(canAccessTenantPath(tenantWithManage, '/ai-knowledge')).toBe(true);
+    expect(canAccessTenantPath(tenantWithRead, '/ai-knowledge')).toBe(false);
+    expect(canAccessTenantPath(tenantWithManage, '/ai-knowledge')).toBe(false);
+    expect(canAccessTenantPath(tenantAdmin, '/ai-knowledge')).toBe(true);
     expect(canAccessTenantPath(tenantWithoutChat, '/ai-knowledge')).toBe(false);
+  });
+
+  it('requires explicit platform permissions for customer and review management', () => {
+    expect(getRequiredPlatformAdminPermissions('/customers/101')).toEqual(['customer:read']);
+    expect(getRequiredPlatformAdminPermissions('/reviews')).toEqual(['review:read']);
   });
 });

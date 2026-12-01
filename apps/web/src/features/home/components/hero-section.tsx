@@ -15,10 +15,17 @@ import {
 } from 'lucide-react';
 import { AlertModal } from '@/components/ui/alert-modal';
 import { LocationPicker } from '@/features/locations/components/location-picker';
+import type { LocationOption } from '@/features/locations/services/locations.api';
+import type { SearchEndpoint } from '../services/home-search-state';
 import { BookingGuideModal } from '@/features/booking/components/booking-guide-modal';
 import { ShipmentGuideModal } from '@/features/shipments/components/shipment-guide-modal';
 
 export interface HeroSectionProps {
+  fromEndpoint?: SearchEndpoint;
+  setFromEndpoint?: (endpoint: SearchEndpoint) => void;
+  toEndpoint?: SearchEndpoint;
+  setToEndpoint?: (endpoint: SearchEndpoint) => void;
+  headingAs?: 'h1' | 'h2';
   activeSearchTab: 'BUY' | 'RENT';
   setActiveSearchTab: (tab: 'BUY' | 'RENT') => void;
   selectedProvince: string;
@@ -37,10 +44,15 @@ export interface HeroSectionProps {
     tripType: 'one-way' | 'round-trip';
     departureDate: string;
     returnDate: string;
+    fromLocationId?: number;
+    toLocationId?: number;
+    fromStationId?: number;
+    toStationId?: number;
   }) => void;
 }
 
 export const HeroSection: React.FC<HeroSectionProps> = ({
+  headingAs = 'h1',
   activeSearchTab,
   setActiveSearchTab,
   selectedProvince,
@@ -55,7 +67,26 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
   returnDate: controlledReturnDate,
   setReturnDate: setControlledReturnDate,
   onSearch,
+  fromEndpoint: controlledFromEndpoint,
+  setFromEndpoint: setControlledFromEndpoint,
+  toEndpoint: controlledToEndpoint,
+  setToEndpoint: setControlledToEndpoint,
 }) => {
+  const HeadingTag = headingAs;
+  const [internalFromEndpoint, setInternalFromEndpoint] = useState<SearchEndpoint>({ label: selectedProvince });
+  const [internalToEndpoint, setInternalToEndpoint] = useState<SearchEndpoint>({ label: selectedDistrict });
+  const storedFromEndpoint = controlledFromEndpoint ?? internalFromEndpoint;
+  const storedToEndpoint = controlledToEndpoint ?? internalToEndpoint;
+  const fromEndpoint = storedFromEndpoint.label === selectedProvince ? storedFromEndpoint : { label: selectedProvince };
+  const toEndpoint = storedToEndpoint.label === selectedDistrict ? storedToEndpoint : { label: selectedDistrict };
+  const setFromEndpoint = setControlledFromEndpoint ?? setInternalFromEndpoint;
+  const setToEndpoint = setControlledToEndpoint ?? setInternalToEndpoint;
+  const fromLocationOption = (option: LocationOption | null): SearchEndpoint => ({
+    label: option?.value ?? '',
+    ...(option?.kind === 'station' && option.diemDonTraId
+      ? { stationId: option.diemDonTraId }
+      : option?.diaDiemId ? { locationId: option.diaDiemId } : {}),
+  });
   const [internalTripType, setInternalTripType] = useState<
     'one-way' | 'round-trip'
   >('one-way');
@@ -198,17 +229,43 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
       }
     }
 
+    const { stationId: fromStationId, locationId: fromLocationId } = fromEndpoint;
+    const { stationId: toStationId, locationId: toLocationId } = toEndpoint;
+
     if (onSearch) {
       onSearch({
         tripType,
         departureDate: selectedPrice,
         returnDate,
+        fromLocationId,
+        toLocationId,
+        fromStationId,
+        toStationId,
       });
     } else {
       const depDate = selectedPrice || todayStr;
-      router.push(
-        `/trips?needType=${activeSearchTab}&tripType=${tripType}&from=${encodeURIComponent(selectedProvince)}&to=${encodeURIComponent(selectedDistrict)}&origin=${encodeURIComponent(selectedProvince)}&destination=${encodeURIComponent(selectedDistrict)}&province=${encodeURIComponent(selectedProvince)}&district=${encodeURIComponent(selectedDistrict)}&departureDate=${depDate}&date=${depDate}&type=${selectedType}&price=${depDate}&returnDate=${returnDate}&tickets=${ticketCount}`,
-      );
+      const params = new URLSearchParams({
+        needType: activeSearchTab,
+        tripType,
+        from: selectedProvince,
+        to: selectedDistrict,
+        origin: selectedProvince,
+        destination: selectedDistrict,
+        province: selectedProvince,
+        district: selectedDistrict,
+        departureDate: depDate,
+        date: depDate,
+        type: selectedType,
+        price: depDate,
+        returnDate,
+        tickets: String(ticketCount),
+      });
+      if (fromStationId) params.set('fromStationId', String(fromStationId));
+      else if (fromLocationId)
+        params.set('fromLocationId', String(fromLocationId));
+      if (toStationId) params.set('toStationId', String(toStationId));
+      else if (toLocationId) params.set('toLocationId', String(toLocationId));
+      router.push(`/trips?${params.toString()}`);
     }
   };
 
@@ -223,6 +280,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
     const currentProvince = selectedProvince;
     setSelectedProvince(selectedDistrict);
     setSelectedDistrict(currentProvince);
+    setFromEndpoint(toEndpoint);
+    setToEndpoint(fromEndpoint);
   };
 
   return (
@@ -232,9 +291,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
         <div className="absolute inset-0 bg-[url('/images/promo2.jpg')] bg-cover bg-center" />
         <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-black/20 to-transparent" />
         <div className="absolute top-0 left-0 w-full h-full flex flex-col items-center justify-center pt-8 px-4 text-center">
-          <h1 className="text-3xl md:text-5xl lg:text-6xl font-black text-white uppercase tracking-wider drop-shadow-lg shadow-black">
+          <HeadingTag className="text-3xl md:text-5xl lg:text-6xl font-black text-white uppercase tracking-wider drop-shadow-lg shadow-black">
             <span className="text-accent">{t('heroTitlePrefix')}</span>{t('heroTitleSuffix')}
-          </h1>
+          </HeadingTag>
           <p className="mt-4 text-white/90 text-sm md:text-lg font-bold drop-shadow-md bg-black/20 px-4 py-1.5 rounded-full backdrop-blur-sm">
             {t('heroSubtitle')}
           </p>
@@ -317,7 +376,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     <LocationPicker
                       id="hero-origin"
                       value={selectedProvince}
-                      onChange={setSelectedProvince}
+                      onChange={(label) => { setSelectedProvince(label); setFromEndpoint({ label }); }}
+                      onSelectOption={(option) => setFromEndpoint(fromLocationOption(option))}
                       placeholder={t('originPlaceholder')}
                     />
                   </div>
@@ -327,7 +387,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                       type="button"
                       onClick={swapRoute}
                       className="w-11 h-11 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-[#2563EB] flex items-center justify-center transition-all cursor-pointer shrink-0 shadow-2xs hover:scale-105"
-                      title="Đổi chiều tuyến"
+                      title={t('swapRoutes')}
+                      aria-label={t('swapRoutes')}
                     >
                       <ArrowRightLeft className="w-5 h-5" />
                     </button>
@@ -344,7 +405,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     <LocationPicker
                       id="hero-destination"
                       value={selectedDistrict}
-                      onChange={setSelectedDistrict}
+                      onChange={(label) => { setSelectedDistrict(label); setToEndpoint({ label }); }}
+                      onSelectOption={(option) => setToEndpoint(fromLocationOption(option))}
                       placeholder={t('destinationPlaceholder')}
                     />
                   </div>
@@ -353,11 +415,15 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                 {/* Vùng Ngày & Số ghế */}
                 <div className="flex flex-col md:flex-row gap-3 lg:contents">
                   <div className="flex-1 space-y-1.5">
-                    <label className="text-[11px] font-extrabold text-slate-500 uppercase flex items-center gap-1.5">
+                    <label
+                      htmlFor="hero-departure-date"
+                      className="text-[11px] font-extrabold text-slate-500 uppercase flex items-center gap-1.5"
+                    >
                       <CalendarDays className="w-3.5 h-3.5 text-[#2563EB]" />
                       {t('departureDate')}
                     </label>
                     <input
+                      id="hero-departure-date"
                       type="date"
                       min={todayStr}
                       value={selectedPrice || todayStr}
@@ -371,11 +437,15 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
                   {tripType === 'round-trip' && (
                     <div className="flex-1 space-y-1.5">
-                      <label className="text-[11px] font-extrabold text-slate-500 uppercase flex items-center gap-1.5">
+                      <label
+                        htmlFor="hero-return-date"
+                        className="text-[11px] font-extrabold text-slate-500 uppercase flex items-center gap-1.5"
+                      >
                         <CalendarDays className="w-3.5 h-3.5 text-[#2563EB]" />
                         {t('returnDate')}
                       </label>
                       <input
+                        id="hero-return-date"
                         type="date"
                         min={
                           selectedPrice && selectedPrice >= todayStr
@@ -391,11 +461,15 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                   )}
 
                   <div className="flex-1 md:w-28 md:flex-none lg:w-28 lg:flex-none space-y-1.5">
-                    <label className="text-[11px] font-extrabold text-slate-500 uppercase flex items-center gap-1.5">
+                    <label
+                      htmlFor="hero-ticket-count"
+                      className="text-[11px] font-extrabold text-slate-500 uppercase flex items-center gap-1.5"
+                    >
                       <Users className="w-3.5 h-3.5 text-[#2563EB]" />
                       {t('ticketQuantity')}
                     </label>
                     <input
+                      id="hero-ticket-count"
                       type="number"
                       min={1}
                       max={20}
@@ -445,6 +519,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     id="hero-origin"
                     value={selectedProvince}
                     onChange={setSelectedProvince}
+                    onSelectOption={(option) => setFromEndpoint(fromLocationOption(option))}
                     placeholder={t('senderPlaceholder')}
                   />
                 </div>
@@ -454,7 +529,8 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     type="button"
                     onClick={swapRoute}
                     className="w-11 h-11 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 text-brand flex items-center justify-center transition-colors cursor-pointer shrink-0"
-                    title="Đổi chiều tuyến"
+                    title={t('swapRoutes')}
+                    aria-label={t('swapRoutes')}
                   >
                     <ArrowRightLeft className="w-5 h-5" />
                   </button>
@@ -472,15 +548,20 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
                     id="hero-destination"
                     value={selectedDistrict}
                     onChange={setSelectedDistrict}
+                    onSelectOption={(option) => setToEndpoint(fromLocationOption(option))}
                     placeholder={t('receiverPlaceholder')}
                   />
                 </div>
                 <div className="flex-1 space-y-1.5">
-                  <label className="text-[11px] font-extrabold text-slate-500 uppercase flex items-center gap-1.5">
+                  <label
+                    htmlFor="hero-freight-date"
+                    className="text-[11px] font-extrabold text-slate-500 uppercase flex items-center gap-1.5"
+                  >
                     <CalendarDays className="w-3.5 h-3.5 text-brand" />
                     {t('sendDate')}
                   </label>
                   <input
+                    id="hero-freight-date"
                     type="date"
                     min={todayStr}
                     value={freightDate || todayStr}

@@ -25,6 +25,7 @@ const OTP = '123456';
 
 describe('POST /api/v1/auth/register/verify-otp', () => {
   let app: INestApplication;
+  let testClient = 0;
   let cryptoService: OtpCryptoService;
   let currentChallenge: YeuCauOtp;
   const taiKhoan = { findUnique: vi.fn() };
@@ -60,6 +61,7 @@ describe('POST /api/v1/auth/register/verify-otp', () => {
 
     cryptoService = moduleRef.get(OtpCryptoService);
     app = moduleRef.createNestApplication();
+    app.getHttpAdapter().getInstance().set('trust proxy', 'loopback');
     configureApi(app);
     await app.init();
   });
@@ -70,6 +72,7 @@ describe('POST /api/v1/auth/register/verify-otp', () => {
   });
 
   beforeEach(() => {
+    testClient += 1;
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
     vi.clearAllMocks();
@@ -95,6 +98,7 @@ describe('POST /api/v1/auth/register/verify-otp', () => {
   function send(payload: Record<string, unknown>) {
     return request(app.getHttpServer())
       .post('/api/v1/auth/register/verify-otp')
+      .set('X-Forwarded-For', `192.0.2.${testClient}`)
       .send(payload);
   }
 

@@ -31,7 +31,7 @@ import { AdminCustomerTransactionsQueryDto } from './dto/admin-customer-transact
 @ApiTags('Khách hàng - Quản trị (Admin Customers)')
 @ApiBearerAuth('JWT-auth')
 @Controller('customers')
-@RequireRoles(...TENANT_PRINCIPAL_ROLES)
+@RequireRoles('SUPER_ADMIN', ...TENANT_PRINCIPAL_ROLES)
 @RequirePermissions('customer:read')
 export class AdminCustomersController {
   constructor(private readonly customersService: CustomersService) {}

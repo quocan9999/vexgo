@@ -159,7 +159,45 @@
       "step4Sub": "Show e-ticket at station"
     },
     "returnDatePastError": "Return date cannot be in the past",
-    "swapRoutes": "Swap origin and destination"
+    "swapRoutes": "Swap origin and destination",
+    "swapRouteTitle": "Swap origin and destination",
+    "promotionsSection": {
+      "title": "Featured Promotions",
+      "subtitle": "Attractive bus ticket discount programs exclusively for you",
+      "viewAll": "View all deals",
+      "copyTitle": "Click to copy code",
+      "copied": "COPIED",
+      "codeLabel": "CODE: {code}",
+      "promo1Title": "New Rider Deal - 10% Off",
+      "promo1Desc": "Up to 50,000đ off your first interprovincial trip",
+      "promo1Tag": "10% OFF",
+      "promo1Alt": "10% off bus ticket promotion",
+      "promo2Title": "30K Off Limousine & Round-Trip",
+      "promo2Desc": "Save directly when booking round-trip VIP sleeper cabins",
+      "promo2Tag": "30K OFF",
+      "promo2Alt": "Limousine and round-trip ticket deal",
+      "promo3Title": "Travel Season Companion - From 180K",
+      "promo3Desc": "Explore HCMC - Da Lat - Nha Trang at the best fares",
+      "promo3Tag": "HOT DEAL",
+      "promo3Alt": "Popular travel route promotion"
+    },
+    "popularRoutesSection": {
+      "title": "Popular Routes",
+      "subtitle": "Most searched by travelers",
+      "routesFrom": "Bus routes from",
+      "viewAllFrom": "View all trips from {city}",
+      "fromPrice": "from {price}",
+      "durationHours": "{hours} hrs",
+      "cities": {
+        "hcm": "Ho Chi Minh City",
+        "hcmShort": "Ho Chi Minh City",
+        "hcmFull": "Ho Chi Minh City",
+        "dalat": "Da Lat",
+        "vungtau": "Vung Tau",
+        "nhatrang": "Nha Trang",
+        "danang": "Da Nang"
+      }
+    }
   },
   "search": {
     "tripList": "Trip List",
@@ -1247,7 +1285,9 @@
       "phoneInvalid": "Invalid phone number",
       "passwordRequired": "Please enter password",
       "connectionError": "Cannot connect to server. Please try again later.",
-      "loading": "Loading..."
+      "loading": "Loading...",
+      "showPassword": "Show password",
+      "hidePassword": "Hide password"
     },
     "register": {
       "title": "Create an Account",

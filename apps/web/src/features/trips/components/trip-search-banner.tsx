@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { HeroSection } from '@/features/home/components/hero-section';
+import { deriveHomeSearchState } from '@/features/home/services/home-search-state';
 
 export function TripSearchBanner() {
   const searchParams = useSearchParams();
@@ -13,12 +14,13 @@ export function TripSearchBanner() {
   }).format(new Date());
 
   const [activeSearchTab, setActiveSearchTab] = useState<'BUY' | 'RENT'>('BUY');
-  const [selectedProvince, setSelectedProvince] = useState(
-    searchParams.get('from') || searchParams.get('origin') || '',
-  );
-  const [selectedDistrict, setSelectedDistrict] = useState(
-    searchParams.get('to') || searchParams.get('destination') || '',
-  );
+  const homeSearchState = deriveHomeSearchState(searchParams, false, todayStr);
+  const [fromEndpoint, setFromEndpoint] = useState(homeSearchState.originEndpoint);
+  const [toEndpoint, setToEndpoint] = useState(homeSearchState.destinationEndpoint);
+  const selectedProvince = fromEndpoint.label;
+  const selectedDistrict = toEndpoint.label;
+  const setSelectedProvince = (label: string) => setFromEndpoint({ label });
+  const setSelectedDistrict = (label: string) => setToEndpoint({ label });
   const [selectedType, setSelectedType] = useState('');
   const [selectedPrice, setSelectedPrice] = useState(
     searchParams.get('departureDate') ||
@@ -40,12 +42,9 @@ export function TripSearchBanner() {
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
-      setSelectedProvince(
-        searchParams.get('from') || searchParams.get('origin') || '',
-      );
-      setSelectedDistrict(
-        searchParams.get('to') || searchParams.get('destination') || '',
-      );
+      const next = deriveHomeSearchState(searchParams, false, todayStr);
+      setFromEndpoint(next.originEndpoint);
+      setToEndpoint(next.destinationEndpoint);
       setSelectedPrice(
         searchParams.get('departureDate') ||
           searchParams.get('date') ||
@@ -66,6 +65,11 @@ export function TripSearchBanner() {
 
   return (
     <HeroSection
+      fromEndpoint={fromEndpoint}
+      setFromEndpoint={setFromEndpoint}
+      toEndpoint={toEndpoint}
+      setToEndpoint={setToEndpoint}
+      headingAs="h2"
       activeSearchTab={activeSearchTab}
       setActiveSearchTab={setActiveSearchTab}
       selectedProvince={selectedProvince}
@@ -80,13 +84,26 @@ export function TripSearchBanner() {
       setTripType={setTripType}
       returnDate={returnDate}
       setReturnDate={setReturnDate}
-      onSearch={({ tripType, departureDate, returnDate }) => {
+      onSearch={({
+        tripType,
+        departureDate,
+        returnDate,
+        fromLocationId,
+        toLocationId,
+        fromStationId,
+        toStationId,
+      }) => {
         const query = new URLSearchParams({
           from: selectedProvince,
           to: selectedDistrict,
           departureDate: departureDate || '',
           tripType,
         });
+        if (fromStationId) query.set('fromStationId', String(fromStationId));
+        else if (fromLocationId)
+          query.set('fromLocationId', String(fromLocationId));
+        if (toStationId) query.set('toStationId', String(toStationId));
+        else if (toLocationId) query.set('toLocationId', String(toLocationId));
         if (returnDate) query.set('returnDate', returnDate);
         router.push(`/trips?${query.toString()}`);
       }}

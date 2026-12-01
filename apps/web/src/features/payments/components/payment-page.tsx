@@ -6,7 +6,7 @@ import { useTranslations, useLocale } from 'next-intl';
 import { ArrowLeft, CheckCircle2, Info, ScanLine, X } from 'lucide-react';
 import {
   markPaymentDraftTerminal,
-  PAYMENT_DRAFT_STORAGE_PREFIX,
+  getPaymentDraft,
   validatePaymentDraft,
   type BookingPaymentDraft,
   type PaymentDraft,
@@ -37,12 +37,8 @@ function useRawPaymentDraft(draftId: string | null): string | null {
     emptySubscribe,
     () => {
       if (!draftId || typeof window === 'undefined') return null;
-      const key = `${PAYMENT_DRAFT_STORAGE_PREFIX}${draftId}`;
-      try {
-        return sessionStorage.getItem(key) ?? localStorage.getItem(key);
-      } catch {
-        return null;
-      }
+      const draft = getPaymentDraft(draftId);
+      return draft ? JSON.stringify(draft) : null;
     },
     () => null,
   );

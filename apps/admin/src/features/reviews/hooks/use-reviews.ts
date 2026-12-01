@@ -4,6 +4,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useAdminSession } from '@/features/admin-auth/hooks/use-admin-session';
+import { hasAdminPermission, hasPlatformAdminPermission } from '@/features/admin-auth/services/admin-access';
+import { getAdminAccessScope } from '@/features/admin-auth/services/admin-scope';
 import { getRoutes } from '@/features/routes/services/route-service';
 import { getBusCompanies } from '@/features/bus-companies/services/bus-company-service';
 import {
@@ -25,10 +27,9 @@ export function useReviews() {
   const authState = useAdminSession();
   const session =
     authState.status === 'authenticated' ? authState.session : null;
-  const isSuperAdmin = Boolean(
-    session &&
-      (session.busCompanyId === null || session.roles.includes('SUPER_ADMIN')),
-  );
+  const isSuperAdmin = session !== null && getAdminAccessScope(session) === 'platform';
+  const canModerate = hasAdminPermission(session, 'review:moderate') ||
+    hasPlatformAdminPermission(session, 'review:moderate');
 
   const [reviews, setReviews] = useState<AdminReviewItem[]>([]);
   const [stats, setStats] = useState<AdminReviewStats | null>(null);
@@ -394,5 +395,6 @@ export function useReviews() {
     refresh: () => fetchData(true),
     resetFilters,
     isSuperAdmin,
+    canModerate,
   };
 }

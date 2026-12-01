@@ -4,44 +4,50 @@
 import React from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
+import { useTranslations } from 'next-intl';
 import { ArrowRight, ChevronRight } from 'lucide-react';
 
 export const PopularRoutesSection: React.FC = () => {
+  const t = useTranslations('home.popularRoutesSection');
+
   const routesData = [
     {
       id: 'from-hcm',
-      title: 'Tuyến xe từ',
-      city: 'TP Hồ Chí Minh',
+      title: t('routesFrom'),
+      city: t('cities.hcm'),
+      originLabel: t('cities.hcmShort'),
       origin: 'TP.HCM',
       img: '/images/route1.jpg',
       routes: [
-        { dest: 'Đà Lạt', target: 'Đà Lạt', price: 'từ 180.000đ', distance: '310km', time: '8 giờ' },
-        { dest: 'Vũng Tàu', target: 'Vũng Tàu', price: 'từ 200.000đ', distance: '100km', time: '2.5 giờ' },
-        { dest: 'Nha Trang', target: 'Nha Trang', price: 'từ 290.000đ', distance: '430km', time: '8.5 giờ' },
+        { dest: t('cities.dalat'), target: 'Đà Lạt', price: t('fromPrice', { price: '180.000đ' }), distance: '310km', time: t('durationHours', { hours: '8' }) },
+        { dest: t('cities.vungtau'), target: 'Vũng Tàu', price: t('fromPrice', { price: '200.000đ' }), distance: '100km', time: t('durationHours', { hours: '2.5' }) },
+        { dest: t('cities.nhatrang'), target: 'Nha Trang', price: t('fromPrice', { price: '290.000đ' }), distance: '430km', time: t('durationHours', { hours: '8.5' }) },
       ],
     },
     {
       id: 'from-dalat',
-      title: 'Tuyến xe từ',
-      city: 'Đà Lạt',
+      title: t('routesFrom'),
+      city: t('cities.dalat'),
+      originLabel: t('cities.dalat'),
       origin: 'Đà Lạt',
       img: '/images/route2.jpg',
       routes: [
-        { dest: 'TP. Hồ Chí Minh', target: 'TP.HCM', price: 'từ 180.000đ', distance: '310km', time: '8 giờ' },
-        { dest: 'Nha Trang', target: 'Nha Trang', price: 'từ 290.000đ', distance: '135km', time: '4 giờ' },
-        { dest: 'Đà Nẵng', target: 'Đà Nẵng', price: 'từ 350.000đ', distance: '700km', time: '14 giờ' },
+        { dest: t('cities.hcmFull'), target: 'TP.HCM', price: t('fromPrice', { price: '180.000đ' }), distance: '310km', time: t('durationHours', { hours: '8' }) },
+        { dest: t('cities.nhatrang'), target: 'Nha Trang', price: t('fromPrice', { price: '290.000đ' }), distance: '135km', time: t('durationHours', { hours: '4' }) },
+        { dest: t('cities.danang'), target: 'Đà Nẵng', price: t('fromPrice', { price: '350.000đ' }), distance: '700km', time: t('durationHours', { hours: '14' }) },
       ],
     },
     {
       id: 'from-danang',
-      title: 'Tuyến xe từ',
-      city: 'Đà Nẵng',
+      title: t('routesFrom'),
+      city: t('cities.danang'),
+      originLabel: t('cities.danang'),
       origin: 'Đà Nẵng',
       img: '/images/route3.jpg',
       routes: [
-        { dest: 'Đà Lạt', target: 'Đà Lạt', price: 'từ 350.000đ', distance: '700km', time: '14 giờ' },
-        { dest: 'TP. Hồ Chí Minh', target: 'TP.HCM', price: 'từ 450.000đ', distance: '900km', time: '18 giờ' },
-        { dest: 'Nha Trang', target: 'Nha Trang', price: 'từ 300.000đ', distance: '550km', time: '10 giờ' },
+        { dest: t('cities.dalat'), target: 'Đà Lạt', price: t('fromPrice', { price: '350.000đ' }), distance: '700km', time: t('durationHours', { hours: '14' }) },
+        { dest: t('cities.hcmFull'), target: 'TP.HCM', price: t('fromPrice', { price: '450.000đ' }), distance: '900km', time: t('durationHours', { hours: '18' }) },
+        { dest: t('cities.nhatrang'), target: 'Nha Trang', price: t('fromPrice', { price: '300.000đ' }), distance: '550km', time: t('durationHours', { hours: '10' }) },
       ],
     },
   ];
@@ -66,10 +72,10 @@ export const PopularRoutesSection: React.FC = () => {
       <div className="max-w-[1100px] mx-auto px-4 sm:px-6">
         <div className="text-center mb-8 md:mb-10">
           <h2 className="text-xl md:text-2xl font-black text-brand uppercase tracking-wide">
-            Tuyến phổ biến
+            {t('title')}
           </h2>
           <p className="text-sm text-slate-500 font-semibold mt-1">
-            Được khách hàng quan tâm
+            {t('subtitle')}
           </p>
         </div>
 
@@ -128,7 +134,7 @@ export const PopularRoutesSection: React.FC = () => {
                   href={`/trips?from=${encodeURIComponent(group.origin)}`}
                   className="flex items-center justify-between text-xs font-bold text-brand hover:text-brand-hover transition-colors py-1.5"
                 >
-                  <span>Xem tất cả chuyến từ {group.origin}</span>
+                  <span>{t('viewAllFrom', { city: group.originLabel })}</span>
                   <ChevronRight className="w-4 h-4 transition-transform group-hover:translate-x-1" />
                 </Link>
               </div>

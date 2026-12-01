@@ -21,6 +21,7 @@ import { PrismaService } from '../../../src/prisma/prisma.service.js';
 
 describe('POST /api/v1/auth/register/request-otp', () => {
   let app: INestApplication;
+  let testClient = 0;
   const taiKhoan = { findUnique: vi.fn() };
   const yeuCauOtp = {
     findUnique: vi.fn(),
@@ -55,6 +56,7 @@ describe('POST /api/v1/auth/register/request-otp', () => {
       .compile();
 
     app = moduleRef.createNestApplication();
+    app.getHttpAdapter().getInstance().set('trust proxy', 'loopback');
     configureApi(app);
     await app.init();
   });
@@ -64,6 +66,7 @@ describe('POST /api/v1/auth/register/request-otp', () => {
   });
 
   beforeEach(() => {
+    testClient += 1;
     vi.clearAllMocks();
     taiKhoan.findUnique.mockResolvedValue(null);
     yeuCauOtp.findUnique.mockResolvedValue(null);
@@ -78,6 +81,7 @@ describe('POST /api/v1/auth/register/request-otp', () => {
   it('creates an OTP challenge through the public API', async () => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/auth/register/request-otp')
+      .set('X-Forwarded-For', `192.0.2.${testClient}`)
       .send({ phoneNumber: '+84901234567' })
       .expect(201);
 
@@ -103,6 +107,7 @@ describe('POST /api/v1/auth/register/request-otp', () => {
   ])('returns a validation envelope for %s', async (_name, payload) => {
     const response = await request(app.getHttpServer())
       .post('/api/v1/auth/register/request-otp')
+      .set('X-Forwarded-For', `192.0.2.${testClient}`)
       .send(payload)
       .expect(400);
 
@@ -120,6 +125,7 @@ describe('POST /api/v1/auth/register/request-otp', () => {
 
     const response = await request(app.getHttpServer())
       .post('/api/v1/auth/register/request-otp')
+      .set('X-Forwarded-For', `192.0.2.${testClient}`)
       .send({ phoneNumber: '+84901234567' })
       .expect(409);
 

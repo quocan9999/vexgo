@@ -18,7 +18,7 @@ import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Textarea } from '@/components/ui/textarea';
 import { useAdminSession } from '@/features/admin-auth/hooks/use-admin-session';
-import { hasAdminPermission } from '@/features/admin-auth/services/admin-access';
+import { hasAdminPermission, hasPlatformAdminPermission } from '@/features/admin-auth/services/admin-access';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { SuperAdminLayout } from '@/features/super-admin-layout/components/super-admin-layout';
 import { useLocale, useTranslations } from 'next-intl';
@@ -121,8 +121,8 @@ export function CustomerWorkspace({ customerId }: { customerId: number }) {
 
   const canUpdateStatus =
     hasAdminPermission(session, 'customer:update_status') ||
-    session?.roles.includes('SUPER_ADMIN') ||
-    session?.roles.includes('NHA_XE_ADMIN');
+    hasPlatformAdminPermission(session, 'customer:update_status');
+  const canPermanentlyLock = hasPlatformAdminPermission(session, 'customer:update_status');
 
   useEffect(() => {
     if (!isValidId) {
@@ -591,10 +591,12 @@ export function CustomerWorkspace({ customerId }: { customerId: number }) {
                       <RadioGroupItem value="TAM_KHOA" id="workspace-radio-tam-khoa" />
                       <span>{tCustomers('lockModeTemp')}</span>
                     </label>
-                    <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">
-                      <RadioGroupItem value="BI_KHOA" id="workspace-radio-bi-khoa" />
-                      <span>{tCustomers('lockModePermanent')}</span>
-                    </label>
+                    {canPermanentlyLock && (
+                      <label className="flex items-center gap-2 text-sm font-medium cursor-pointer">
+                        <RadioGroupItem value="BI_KHOA" id="workspace-radio-bi-khoa" />
+                        <span>{tCustomers('lockModePermanent')}</span>
+                      </label>
+                    )}
                   </RadioGroup>
                 </Field>
 

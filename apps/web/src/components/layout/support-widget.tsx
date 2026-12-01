@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import {
@@ -21,7 +21,7 @@ import {
   PlusCircle,
 } from 'lucide-react';
 import { CustomerSupportChat } from '@/features/support-chat/components/customer-support-chat';
-import { aiChatbotService } from '@/features/ai-chatbot/services/ai-chatbot.service';
+import { aiChatbotService, canRecoverAiRequest } from '@/features/ai-chatbot/services/ai-chatbot.service';
 import { useOptionalAuthSession } from '@/features/auth/auth-session';
 import type {
   AiChatMessageItem,
@@ -205,8 +205,6 @@ function generateUuidV4(): string {
 
 const AI_CHAT_STORAGE_KEY_PREFIX = 'vexgo_ai_chat_data';
 const AI_CHAT_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 ngày tính theo Rolling TTL
-const API_BASE_URL =
-  process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
 function getAiChatStorageKey(accountKey: string): string {
   return `${AI_CHAT_STORAGE_KEY_PREFIX}_${accountKey}`;
@@ -241,36 +239,9 @@ async function recoverAiRequest(
   requestId: string,
   recoveryKey: string,
   accessToken?: string | null,
+  signal?: AbortSignal,
 ): Promise<ChatbotMessageResponse | null> {
-  const maxAttempts = 5;
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    try {
-      const res = await fetch(
-        `${API_BASE_URL}/ai-chatbot/requests/${encodeURIComponent(requestId)}`,
-        {
-          headers: {
-            'x-recovery-key': recoveryKey,
-            ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-          },
-        },
-      );
-      if (!res.ok) return null;
-      const json = await res.json();
-      const payload = json?.data || json;
-      if (payload?.status === 'COMPLETED' && payload?.result) {
-        return payload.result as ChatbotMessageResponse;
-      }
-      if (payload?.status !== 'PROCESSING') {
-        return null;
-      }
-    } catch {
-      return null;
-    }
-    if (attempt < maxAttempts - 1) {
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-    }
-  }
-  return null;
+  return aiChatbotService.recoverMessage(requestId, recoveryKey, { accessToken, signal });
 }
 
 
@@ -330,9 +301,9 @@ function useSafeWidgetTranslations() {
 
   try {
     const t = useTranslations('chat');
-    const safeT = (key: string, values?: Record<string, unknown>) => {
+    const safeT = (key: Parameters<typeof t>[0], values?: Parameters<typeof t>[1]) => {
       try {
-        const res = t(key as any, values as any);
+        const res = t(key, values);
         if (res === key || res === `chat.${key}`) {
           return getFallback(key, values);
         }
@@ -359,12 +330,17 @@ function getFormattedTimeString(): string {
 }
 
 export const SupportWidget: React.FC = () => {
-  const t = useSafeWidgetTranslations();
   const authSession = useOptionalAuthSession();
   const accountKey =
     authSession?.user?.accountId != null
       ? String(authSession.user.accountId)
       : 'guest';
+  return <AccountSupportWidget key={accountKey} accountKey={accountKey} />;
+};
+
+const AccountSupportWidget: React.FC<{ accountKey: string }> = ({ accountKey }) => {
+  const t = useSafeWidgetTranslations();
+  const authSession = useOptionalAuthSession();
   const storageKey = getAiChatStorageKey(accountKey);
 
   const createWelcomeMessage = (): AiChatMessageItem => ({
@@ -389,15 +365,28 @@ export const SupportWidget: React.FC = () => {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const prevAccountKeyRef = useRef<string | null>(null);
+  const mountedRef = useRef(false);
+  const requestGeneration = useRef(0);
+  const activeRequest = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requestGeneration.current += 1;
+      activeRequest.current?.abort();
+    };
+  }, []);
 
   // Khởi tạo và khôi phục session/tin nhắn từ localStorage theo tài khoản (Rolling TTL 7 ngày)
   useEffect(() => {
+    let cancelled = false;
     const isAccountSwitch =
       prevAccountKeyRef.current !== null &&
       prevAccountKeyRef.current !== accountKey;
     prevAccountKeyRef.current = accountKey;
 
     queueMicrotask(() => {
+      if (cancelled || !mountedRef.current) return;
       if (isAccountSwitch) {
         setPendingHandoffToken(null);
         setInputValue('');
@@ -430,7 +419,7 @@ export const SupportWidget: React.FC = () => {
 
               // Kiểm tra tính hợp lệ với backend trong nền
               aiChatbotService
-                .getSessionHistory(parsed.sessionToken)
+                .getSessionHistory(parsed.sessionToken, { accessToken: authSession?.accessToken })
                 .catch(() => {});
               return;
             }
@@ -454,6 +443,7 @@ export const SupportWidget: React.FC = () => {
         // Ignore
       }
     });
+    return () => { cancelled = true; };
   }, [accountKey, storageKey]);
 
   // Tải các gợi ý câu hỏi mặc định
@@ -494,6 +484,11 @@ export const SupportWidget: React.FC = () => {
   };
 
   const handleResetChat = () => {
+    requestGeneration.current += 1;
+    activeRequest.current?.abort();
+    setIsLoading(false);
+    setInputValue('');
+    setPendingHandoffToken(null);
     const newSession = generateUuidV4();
     const welcomeMsgs = [createWelcomeMessage()];
     setSessionToken(newSession);
@@ -556,6 +551,11 @@ export const SupportWidget: React.FC = () => {
 
     const requestId = generateUuidV4();
     const recoveryKey = `rcv_${generateUuidV4().replace(/-/g, '')}`;
+    activeRequest.current?.abort();
+    const controller = new AbortController();
+    activeRequest.current = controller;
+    const generation = ++requestGeneration.current;
+    const isCurrent = () => mountedRef.current && generation === requestGeneration.current && !controller.signal.aborted;
 
     try {
       const res = await aiChatbotService.sendMessage({
@@ -563,18 +563,18 @@ export const SupportWidget: React.FC = () => {
         sessionToken,
         requestId,
         recoveryKey,
-      } as Parameters<typeof aiChatbotService.sendMessage>[0] & {
-        requestId: string;
-        recoveryKey: string;
-      });
+      }, { accessToken: authSession?.accessToken, signal: controller.signal });
 
-      applyBotResponse(res, nextMessages);
-    } catch {
-      const recovered = await recoverAiRequest(
+      if (isCurrent()) applyBotResponse(res, nextMessages);
+    } catch (error) {
+      if (!isCurrent()) return;
+      const recovered = canRecoverAiRequest(error) ? await recoverAiRequest(
         requestId,
         recoveryKey,
         authSession?.accessToken,
-      );
+        controller.signal,
+      ) : null;
+      if (!isCurrent()) return;
       if (recovered) {
         applyBotResponse(recovered, nextMessages);
       } else {
@@ -590,7 +590,10 @@ export const SupportWidget: React.FC = () => {
         persistChatData(storageKey, sessionToken, errorMessages);
       }
     } finally {
-      setIsLoading(false);
+      if (isCurrent()) {
+        activeRequest.current = null;
+        setIsLoading(false);
+      }
     }
   };
 

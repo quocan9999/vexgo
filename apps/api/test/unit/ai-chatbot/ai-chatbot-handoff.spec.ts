@@ -368,5 +368,48 @@ describe('AiChatbotService - Handoff to Support Chat (Mục 1 & 2)', () => {
         }),
       );
     });
+
+    it('should throw NotFoundException (SESSION_EXPIRED) for expired guest session (khachHangId === null)', async () => {
+      mockPrisma.aiChatSession.findUnique.mockResolvedValue({
+        id: 2,
+        sessionToken: SESSION_TOKEN,
+        khachHangId: null,
+        status: 'ACTIVE',
+        createdAt: new Date(Date.now() - 10 * 24 * 60 * 60 * 1000),
+        updatedAt: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000),
+        messages: [],
+      });
+
+      await expect(
+        service.handoffToSupportChat(
+          SESSION_TOKEN,
+          {
+            nhaXeId: NHA_XE_ID,
+            requestId: REQUEST_ID,
+          },
+          mockCustomerPrincipal,
+        ),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('should throw ForbiddenException (ACCESS_DENIED) when existingReq belongs to another taiKhoanId', async () => {
+      mockPrisma.aiChatRequest.findUnique.mockResolvedValue({
+        requestId: REQUEST_ID,
+        taiKhoanId: 9999,
+        payloadHash: 'anything',
+        status: 'COMPLETED',
+      });
+
+      await expect(
+        service.handoffToSupportChat(
+          SESSION_TOKEN,
+          {
+            nhaXeId: NHA_XE_ID,
+            requestId: REQUEST_ID,
+          },
+          mockCustomerPrincipal,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+    });
   });
 });
